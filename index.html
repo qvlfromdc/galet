@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Galet, un dock et des fonds animés pour Windows</title>
+<meta name="description" content="Galet remplace la barre des tâches de Windows par un dock, et anime ton fond d'écran. Gratuit.">
+<link rel="icon" href="images/icone.png">
+<style>
+:root{--g:#1C1D1F;--p:#6A6965;--s:#ECEBE8;--b:#fff;--l:#D6D5D0}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--s);color:var(--g);font:17px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.w{max-width:1120px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.025em;line-height:1.08;margin:0;text-wrap:balance}
+a{color:inherit}a:focus-visible,summary:focus-visible{outline:3px solid var(--p);outline-offset:4px;border-radius:6px}
+.haut{background:#17181A url(images/g.jpg) center/cover;color:var(--s);min-height:min(88vh,820px);display:flex;flex-direction:column}
+nav{display:flex;align-items:center;gap:12px;padding:24px 0;font-weight:600}nav img{width:36px;height:36px}nav a{margin-left:auto;font-weight:400;text-decoration:none}
+.titre{margin:auto 0;padding:40px 0 88px;max-width:560px}
+h1{font-size:clamp(46px,8vw,88px);font-weight:600}
+.titre p{font-size:20px;margin:22px 0 34px;max-width:440px;color:#CFCEC9}
+.bt{display:inline-block;background:var(--s);color:var(--g);text-decoration:none;font-weight:600;padding:15px 28px;border-radius:14px;transition:background .15s}.bt:hover{background:#fff}
+.bt.n{background:var(--g);color:var(--s)}.bt.n:hover{background:#34353A}
+.note{display:block;font-size:15px;margin-top:14px;color:#A9A8A3}
+section{padding:96px 0}section h2{font-size:clamp(32px,4.4vw,50px);font-weight:600;max-width:16em}
+.intro{max-width:36em;color:var(--p);margin:18px 0 44px}
+.cap{width:100%;height:auto;display:block;border-radius:16px;box-shadow:0 24px 60px -24px #1c1d1f66}
+.liste{display:grid;grid-template-columns:repeat(2,1fr);gap:0 56px;margin-top:56px}.liste div{border-top:1px solid var(--l);padding:22px 0}.liste h3{font-size:19px;margin-bottom:6px}.liste p{margin:0;color:var(--p)}
+.blanc{background:var(--b)}
+ol{padding-left:1.3em;max-width:40em}ol li{padding:6px 0 6px 6px}
+details{border-top:1px solid var(--l);padding:18px 0}details:last-child{border-bottom:1px solid var(--l)}summary{cursor:pointer;font-weight:600;font-size:18px}details p,details ul{max-width:44em;color:#4C4B48}
+footer{padding:36px 0;color:var(--p);font-size:15px}
+@media(max-width:1000px){.haut{background:linear-gradient(#17181A 36px,#17181A00 96px,#17181A00 330px,#17181A 450px),url(images/g.jpg) 82% 34px/max(100%,740px) auto no-repeat #17181A;min-height:0}.titre{margin:0;padding:350px 0 64px}}@media(max-width:720px){section{padding:64px 0}.liste{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body>
+<header class="haut"><div class="w" style="width:100%;display:flex;flex-direction:column;flex:1">
+<nav><img src="images/icone.png" alt=""><span>Galet</span><a href="#infos">Avant d'installer</a></nav>
+<div class="titre"><h1>Ton bureau, en plus calme.</h1><p>Galet remplace la barre des tâches de Windows par un dock, et donne vie à ton fond d'écran.</p>
+<a class="bt" href="Galet.exe" download>Télécharger pour Windows</a><span class="note">Gratuit, Windows 11 64 bits, 11 Mo</span></div></div></header>
+<main>
+<section><div class="w"><h2>Tout se règle sur une image de ton écran</h2><p class="intro">Tu choisis un fond, tu bouges un curseur, et tu vois le résultat avant de fermer la fenêtre.</p>
+<img class="cap" src="images/reglages.jpg" width="1480" height="908" alt="La fenêtre de réglages de Galet : l'aperçu de l'écran à gauche, les options du dock à droite">
+<div class="liste">
+<div><h3>Un dock à ta taille</h3><p>Glisse tes applis dedans, range-les en dossiers, change la couleur et le style des icônes.</p></div>
+<div><h3>Des fonds qui bougent</h3><p>Vidéos, GIF et images. Tu peux ajouter les tiens et les recadrer pour chaque écran.</p></div>
+<div><h3>Des dossiers sur le bureau</h3><p>Range tes raccourcis dedans, comme sur un téléphone.</p></div>
+<div><h3>Tes derniers copier-coller</h3><p>Win + V ouvre les textes et les images que tu viens de copier.</p></div>
+<div><h3>Des widgets utiles</h3><p>Météo, processeur et mémoire, réseau, batterie de tes appareils. Et ta limite Claude dans le dock, si tu utilises Claude Code avec un abonnement payant.</p></div>
+<div><h3>Facile à enlever</h3><p>Le bouton Désinstaller remet la barre des tâches, les icônes et le fond d'écran de Windows.</p></div>
+</div></div></section>
+<section id="infos"><div class="w"><h2>Avant d'installer</h2><p class="intro">Galet change la façon dont ton bureau s'affiche. Voici ce qu'il faut savoir.</p>
+<details open><summary>Windows affiche un avertissement bleu, c'est normal ?</summary><p>Oui. Galet n'a pas encore de signature payante, donc Windows ne connaît pas son éditeur et prévient. Télécharge-le seulement depuis cette page. Si tu veux continuer :</p><ol><li>Clique sur « Informations complémentaires ».</li><li>Clique sur « Exécuter quand même ».</li></ol></details>
+<details><summary>Qu'est-ce que Galet change sur mon PC ?</summary><p>Il masque la barre des tâches, démarre avec Windows, remplace les bannières de notification par les siennes et ouvre son propre menu avec la touche Windows. Il s'installe dans ton compte, sans droits d'administrateur.</p></details>
+<details><summary>Quelles données partent sur Internet ?</summary><p>Galet n'a ni compte, ni publicité, ni statistiques. Il contacte Internet dans ces cas :</p><ul><li>Météo : la ville que tu écris est envoyée à Open-Meteo.</li><li>Widget Réseau, affiché au départ : un ping vers 1.1.1.1 (Cloudflare) mesure ta connexion.</li></ul><p>La jauge Claude, coupée au départ, n'envoie rien : Claude Code donne tes pourcentages à Galet sur ton PC. Galet ajoute pour ça une ligne d'état dans les réglages de Claude Code, et l'enlève si tu éteins la jauge. Galet n'est pas lié à Anthropic.</p><p>Tes copier-coller restent en mémoire et sont oubliés quand Galet se ferme.</p></details>
+<details><summary>Comment je le désinstalle ?</summary><p>Ouvre Galet, va dans Général, puis clique sur Désinstaller. Tu choisis de garder ou non tes réglages.</p></details>
+<p style="margin-top:44px"><a class="bt n" href="Galet.exe" download>Télécharger pour Windows</a></p></div></section>
+</main><footer><div class="w">Galet est un projet indépendant, sans lien avec Microsoft ni Anthropic.</div></footer>
+</body></html>

@@ -1118,6 +1118,40 @@ namespace Galet
 
         static readonly Dictionary<string, string> lnkTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        static readonly Dictionary<string, string> products = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Même programme rangé ailleurs (nouvelle version, 32 / 64 bits) ? Le nom du fichier ne suffit pas :
+        /// Tor Browser et Firefox s'appellent tous les deux firefox.exe. On compare alors le nom du produit.
+        /// </summary>
+        public static bool SameProgram(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.Equals(System.IO.Path.GetFileName(a), System.IO.Path.GetFileName(b), StringComparison.OrdinalIgnoreCase)) return false;
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\";
+            // Bloc-notes, Calculatrice… : l'ancien programme de Windows ouvre la version du Store, au nom de produit différent.
+            if (a.StartsWith(win, StringComparison.OrdinalIgnoreCase) || b.StartsWith(win, StringComparison.OrdinalIgnoreCase)) return true;
+            string pa = ProductOf(a), pb = ProductOf(b);
+            return pa == null || pb == null || pa == pb;
+        }
+
+        /// <summary>Nom du produit sans numéro de version ; null si le fichier n'existe plus ou n'en a pas.</summary>
+        static string ProductOf(string exe)
+        {
+            string p;
+            if (products.TryGetValue(exe, out p)) return p;
+            try
+            {
+                if (!File.Exists(exe)) return null; // pas gardé : le fichier peut revenir après une mise à jour
+                p = System.Text.RegularExpressions.Regex.Replace(FileVersionInfo.GetVersionInfo(exe).ProductName ?? "", @"[\d\W_]+", " ").Trim().ToLowerInvariant();
+                if (p.Length == 0) p = null;
+            }
+            catch { p = null; }
+            products[exe] = p;
+            return p;
+        }
+
         /// <summary>Résout la cible d'un raccourci .lnk (pour reconnaître l'appli quand elle tourne).</summary>
         public static string ResolveTarget(string path)
         {

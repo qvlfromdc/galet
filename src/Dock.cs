@@ -697,7 +697,7 @@ namespace Galet
         {
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
             if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
-            return string.Equals(System.IO.Path.GetFileName(a), System.IO.Path.GetFileName(b), StringComparison.OrdinalIgnoreCase);
+            return WindowTracker.SameProgram(a, b);
         }
 
         void Rebuild(List<DockItem> list)

@@ -1,3 +1,5 @@
+# 202612250240 | 25 décembre 2026
+Firefox et Tor Browser séparés : Deux applis au même nom de fichier ont chacune leur icône dans le dock.
 # 202612250222 | 25 décembre 2026
 Aperçu des fenêtres : Passe la souris sur une appli du dock pour voir ses fenêtres en direct. Un clic ouvre la bonne.
 Dossiers du bureau assortis : Ils prennent la couleur choisie, même avec les dernières mises à jour de Windows.

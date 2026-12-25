@@ -273,11 +273,7 @@ namespace Galet
                     if (!match && a.Length >= 5 && a.Replace(" ", "") == b.Replace(" ", "")) match = true;
                     // Même programme rangé ailleurs (lanceur 32 bits épinglé, programme 64 bits qui tourne).
                     if (!match && id.Length > 0 && id.IndexOf('\\') >= 0)
-                    {
-                        string file = Path.GetFileName(id);
-                        if (string.Equals(file, Path.GetFileName(exePath ?? ""), StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(file, Path.GetFileName(targetPath ?? ""), StringComparison.OrdinalIgnoreCase)) match = true;
-                    }
+                        match = WindowTracker.SameProgram(id, exePath) || WindowTracker.SameProgram(id, targetPath);
                 }
                 return match;
             }

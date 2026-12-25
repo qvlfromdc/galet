@@ -1,3 +1,5 @@
+# 202612250250 | 25 décembre 2026
+Nouveau dossier bien visible : Il s'ouvre en grand au milieu de l'écran, prêt à être nommé.
 # 202612250240 | 25 décembre 2026
 Firefox et Tor Browser séparés : Deux applis au même nom de fichier ont chacune leur icône dans le dock.
 # 202612250222 | 25 décembre 2026

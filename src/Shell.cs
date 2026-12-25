@@ -248,6 +248,8 @@ namespace Galet
                 folders = new DesktopFolderManager(Monitors.All()[0]);
                 folders.Start();
                 foldersKey = DesktopFolderManager.KeyOf(Cfg);
+                var made = folders;
+                if (made.Fresh != null) App.Dispatcher.BeginInvoke(new Action(made.OpenFresh), DispatcherPriority.Background);
             }
             catch (Exception ex) { Log.Write("Dossiers du bureau : " + ex); }
         }
@@ -264,11 +266,7 @@ namespace Galet
             var f = DesktopFolder.Create(FolderStore.NewName(Cfg));
             Cfg.DesktopFolders.Add(f);
             Cfg.Save();
-            App.Dispatcher.BeginInvoke(new Action(delegate
-            {
-                BuildFolders();
-                if (folders != null) folders.Open(f.Id, true); // ouvert tout de suite, prêt à être nommé : on voit où il est
-            }), DispatcherPriority.Background);
+            App.Dispatcher.BeginInvoke(new Action(BuildFolders), DispatcherPriority.Background); // il s'ouvre tout seul, en grand au milieu
         }
 
         static void CloseExtras()
@@ -319,6 +317,7 @@ namespace Galet
         /// </summary>
         public static void ReloadConfig()
         {
+            var had = Cfg == null ? null : Cfg.Pinned.Where(p => p.IsFolder()).Select(p => p.Name).ToList();
             Cfg = GaletConfig.Load();
             IconStyle.Current = Cfg.IconStyle;
             lookKey = Accent.Key(Cfg.AccentColor) + "|" + Cfg.IconStyle;
@@ -350,6 +349,9 @@ namespace Galet
             if (moved || DesktopFolderManager.KeyOf(Cfg) != foldersKey) BuildFolders(); // dossiers modifiés, ou widgets posés dessus
             if (!moved && topBar != null) topBar.OnPreferenceChanged(); // thème
             foreach (var d in docks) { d.OnPreferenceChanged(UserPreferenceCategory.Color); d.Invalidate(); }
+            // Dossier du dock créé dans les réglages : il s'ouvre comme s'il avait été créé ici.
+            var born = had == null ? null : Cfg.Pinned.LastOrDefault(p => p.IsFolder() && p.Items.Count == 0 && !had.Contains(p.Name));
+            if (born != null && had.Count < Cfg.Pinned.Count(p => p.IsFolder()) && docks.Count > 0) docks[0].OpenNew(born);
         }
 
         static string cropsKey;

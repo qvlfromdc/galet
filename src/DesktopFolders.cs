@@ -85,6 +85,9 @@ namespace Galet
             return Shell.WidgetRects().Any(w => cx > w.left && cx < w.right && cy > w.top && cy < w.bottom);
         }
 
+        /// <summary>Dossier vide tout juste créé (ici ou dans les réglages) : à ouvrir en grand au milieu de l'écran.</summary>
+        public string Fresh;
+
         public void Start()
         {
             bool placed = false;
@@ -92,8 +95,9 @@ namespace Galet
             {
                 if (f.X < 0 || f.Y < 0)
                 {
-                    // Placement automatique : première case libre, en haut à droite (loin des icônes du bureau).
-                    int x = mon.right - CellW(mon) - Margin(mon), y = mon.top + Margin(mon);
+                    // Nouveau dossier : au milieu de l'écran, ou dans la case libre la plus proche. On le range ensuite où on veut.
+                    int x = (mon.left + mon.right - CellW(mon)) / 2, y = (mon.top + mon.bottom - CellH(mon)) / 2;
+                    if (f.Items.Count == 0) Fresh = f.Id;
                     SnapToGrid(mon, f.Id, ref x, ref y);
                     f.X = x; f.Y = y;
                     placed = true;
@@ -119,7 +123,8 @@ namespace Galet
             watchdog.Start();
         }
 
-        public void Open(string id, bool rename) { var t = tiles.FirstOrDefault(x => x.Id == id); if (t != null) t.Open(rename); }
+        /// <summary>Ouvre le dossier tout juste créé, en grand au milieu, prêt à être nommé.</summary>
+        public void OpenFresh() { if (Fresh != null) FolderPanel.Open(Fresh, mon, IntPtr.Zero, true, true); Fresh = null; }
 
         public void Close()
         {
@@ -148,7 +153,6 @@ namespace Galet
         DesktopFolder Folder { get { return cfg.DesktopFolders.FirstOrDefault(f => f.Id == id); } }
 
         public string Id { get { return id; } }
-        public void Open(bool rename) { FolderPanel.Open(id, mon, hwnd, rename); }
         public bool Gone { get { return hwnd != IntPtr.Zero && !Native.IsWindow(hwnd); } }
         public DesktopFolderTile(string id, Native.RECT monitor) { this.id = id; mon = monitor; }
 
@@ -299,12 +303,15 @@ namespace Galet
             }
             grid.Children.Add(canvas);
             if (f.Items.Count == 0) // vide : sans ce dessin, on ne verrait que son nom
+            {
+                grid.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(90, 30, 30, 36)), BorderBrush = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), IsHitTestVisible = false });
                 grid.Children.Add(new TextBlock
                 {
                     Text = "\uE8B7", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 38, Foreground = Brushes.White,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
                     Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = 0.6, Color = Colors.Black }
                 });
+            }
             tile.Child = grid;
         }
 
@@ -357,6 +364,8 @@ namespace Galet
         static DateTime closedAt = DateTime.MinValue;
         static string closedId;
         const double CellW = 92, CellIcon = 56;
+        /// <summary>Agrandissement d'un dossier qui vient d'être créé.</summary>
+        public const double BigScale = 1.6;
 
         static GaletConfig cfg { get { return Shell.Cfg; } }
 
@@ -428,7 +437,7 @@ namespace Galet
             try { w.Close(); } catch { }
         }
 
-        public static void Open(string id, Native.RECT mon, IntPtr tileHwnd, bool rename)
+        public static void Open(string id, Native.RECT mon, IntPtr tileHwnd, bool rename, bool big = false)
         {
             if (closedId == id && (DateTime.Now - closedAt).TotalMilliseconds < 350 && !rename) return; // clic qui vient de le fermer
             if (open != null) { bool same = openId == id; Close(); if (same && !rename) return; }
@@ -495,6 +504,7 @@ namespace Galet
                 menu.IsOpen = true;
             };
             body.Children.Add(del);
+            if (big) body.LayoutTransform = new ScaleTransform(BigScale, BigScale); // tout juste créé : bien visible
 
             var glass = new Border { CornerRadius = new CornerRadius(26) };
             var panel = new Border

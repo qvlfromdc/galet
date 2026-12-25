@@ -46,7 +46,7 @@ namespace Galet
             try { w.Close(); } catch { }
         }
 
-        void OpenFolder(DockItem it, bool rename)
+        void OpenFolder(DockItem it, bool rename, bool big = false)
         {
             var folder = it.Pinned;
             folderShown = folder;
@@ -87,6 +87,7 @@ namespace Galet
             if (folder.Items.Count == 0)
                 body.Children.Add(new TextBlock { Text = "Dépose des applis sur ce dossier dans le dock.", Foreground = sub, FontSize = 13, Width = cols * CellW, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10) });
             else body.Children.Add(grid);
+            if (big) body.LayoutTransform = new ScaleTransform(FolderPanel.BigScale, FolderPanel.BigScale); // tout juste créé : bien visible
 
             // Panneau en verre (même flou que le dock), posé juste au-dessus du dossier
             var glass = new Border { CornerRadius = new CornerRadius(24) };
@@ -131,7 +132,7 @@ namespace Galet
             w.KeyDown += delegate (object o, KeyEventArgs e) { if (e.Key == Key.Escape && !title.IsKeyboardFocused) CloseFolder(); };
             w.ContentRendered += delegate
             {
-                PlaceFolder(w, it, glass);
+                PlaceFolder(w, it, glass, big);
                 var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
                 var d = new Duration(TimeSpan.FromMilliseconds(160));
                 scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1, d) { EasingFunction = ease });
@@ -162,7 +163,7 @@ namespace Galet
             return true;
         }
 
-        void PlaceFolder(Window w, DockItem it, Border glass)
+        void PlaceFolder(Window w, DockItem it, Border glass, bool middle = false)
         {
             var h = new WindowInteropHelper(w).Handle;
             Native.RECT wr, dr;
@@ -174,6 +175,7 @@ namespace Galet
             var mon = targetMonitor;
             int x = Math.Max(mon.left + 4, Math.Min(mon.right - pw - 4, cx - pw / 2));
             int y = Math.Max(mon.top + 4, top - ph);
+            if (middle) { x = (mon.left + mon.right - pw) / 2; y = (mon.top + mon.bottom - ph) / 2; }
             Native.SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x0001 /*NOSIZE*/ | 0x0004 /*NOZORDER*/);
 
             try
@@ -397,10 +399,16 @@ namespace Galet
             if (at >= 0) cfg.Pinned[at] = folder; else cfg.Pinned.Add(folder);
             cfg.Save();
             Shell.ConfigChanged();
+            OpenNew(folder);
+        }
+
+        /// <summary>Dossier tout juste créé : ouvert en grand au milieu de l'écran, prêt à être nommé.</summary>
+        public void OpenNew(PinnedApp folder)
+        {
             app.Dispatcher.BeginInvoke(new Action(delegate
             {
                 var created = items.FirstOrDefault(i => i.Pinned == folder);
-                if (created != null) OpenFolder(created, true);
+                if (created != null) OpenFolder(created, true, true);
             }), System.Windows.Threading.DispatcherPriority.Background);
         }
     }

@@ -71,7 +71,12 @@ namespace Galet
 
             // L'Explorateur peut recréer le bureau : on se raccroche.
             watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            watchdog.Tick += delegate { foreach (var w in widgets) w.EnsureAttached(); };
+            watchdog.Tick += delegate
+            {
+                // L'Explorateur a redémarré : nos fenêtres sont parties avec le bureau, on les recrée.
+                if (widgets.Any(w => w.Gone)) { watchdog.Stop(); Shell.RebuildExtras(); return; }
+                foreach (var w in widgets) w.EnsureAttached();
+            };
             watchdog.Start();
         }
 
@@ -82,6 +87,8 @@ namespace Galet
             foreach (var w in widgets) w.Close();
             widgets.Clear();
         }
+
+        public List<Native.RECT> Rects() { return widgets.Select(w => new Native.RECT { left = w.X, top = w.Y, right = w.X + w.PxW(mon), bottom = w.Y + w.PxH(mon) }).ToList(); }
 
         public void OnPreferenceChanged() { foreach (var w in widgets) w.RefreshGlass(); }
 
@@ -196,6 +203,7 @@ namespace Galet
         protected Window win;
         protected bool dark;
         IntPtr hwnd, parent;
+        public bool Gone { get { return hwnd != IntPtr.Zero && !Native.IsWindow(hwnd); } }
         Border glass;
         Native.RECT mon;
         int sx, sy;                 // position à l'écran (pixels)

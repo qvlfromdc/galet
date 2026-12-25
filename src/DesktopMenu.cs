@@ -197,6 +197,7 @@ namespace Galet
                 string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, PlacementTarget = null };
                 menu.Items.Add(Item("Nouveau dossier", delegate { NewFolder(desk); }));
+                menu.Items.Add(Item("Nouveau dossier Galet (ouvre en grille)", delegate { Shell.NewDesktopFolder(); }));
                 menu.Items.Add(Item("Nouveau document texte", delegate { NewText(desk); }));
                 StringCollection files = null;
                 try { if (Clipboard.ContainsFileDropList()) files = Clipboard.GetFileDropList(); } catch { }
@@ -260,8 +261,63 @@ namespace Galet
             return p;
         }
 
-        static void NewFolder(string desk) { Directory.CreateDirectory(Free(desk, "Nouveau dossier", "")); }
-        static void NewText(string desk) { File.WriteAllText(Free(desk, "Nouveau document texte", ".txt"), ""); }
+        static void NewFolder(string desk) { Create(Free(desk, "Nouveau dossier", ""), p => Directory.CreateDirectory(p)); }
+        static void NewText(string desk) { Create(Free(desk, "Nouveau document texte", ".txt"), p => File.WriteAllText(p, "")); }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr ILCreateFromPath(string path);
+        [DllImport("shell32.dll")] static extern void ILFree(IntPtr pidl);
+        [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr[] items, uint flags);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int eventId, uint flags, string item1, IntPtr item2);
+
+        /// <summary>Crée l'élément, le montre sur le bureau et ouvre la saisie de son nom, comme le fait Windows.</summary>
+        static void Create(string path, Action<string> make)
+        {
+            try { make(path); }
+            catch (Exception ex)
+            {
+                Log.Write("Création sur le bureau : " + ex.Message);
+                bool blocked = ex is UnauthorizedAccessException || ex is FileNotFoundException; // réponses de Windows quand l'accès contrôlé aux dossiers bloque une appli
+                MessageBox.Show(blocked
+                    ? "Windows empêche Galet d'écrire sur ton bureau.\n\nOuvre Sécurité Windows, Protection contre les virus et menaces, Protection contre les ransomware, puis autorise GaletDock.exe."
+                    : "La création a échoué :\n" + ex.Message, "Galet", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            SHChangeNotify(Directory.Exists(path) ? 0x8 /*MKDIR*/ : 0x2 /*CREATE*/, 0x1005 /*PATHW | FLUSH*/, path, IntPtr.Zero);
+            if (IconsHidden) ToggleIcons(); // icônes du bureau masquées : le nouvel élément serait invisible
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            t.Tick += delegate
+            {
+                t.Stop();
+                IntPtr pidl = ILCreateFromPath(path);
+                if (pidl == IntPtr.Zero) return;
+                try { SHOpenFolderAndSelectItems(pidl, 0, null, 0x3 /*EDIT | OPENDESKTOP*/); }
+                finally { ILFree(pidl); }
+            };
+            t.Start();
+        }
+
+        static IntPtr DesktopView()
+        {
+            IntPtr view = Native.FindWindowEx(Native.FindWindow("Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (view == IntPtr.Zero)
+                Native.EnumWindows(delegate (IntPtr h, IntPtr l)
+                {
+                    IntPtr v = Native.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+                    if (v != IntPtr.Zero) { view = v; return false; }
+                    return true;
+                }, IntPtr.Zero);
+            return view;
+        }
+
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        static bool IconsHidden
+        {
+            get
+            {
+                IntPtr view = DesktopView(), list = view == IntPtr.Zero ? IntPtr.Zero : Native.FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
+                return list != IntPtr.Zero && !IsWindowVisible(list);
+            }
+        }
 
         /// <summary>Copie les fichiers du presse-papiers sur le bureau, avec la fenêtre de copie habituelle de Windows.</summary>
         static void Paste(StringCollection files, string desk)
@@ -280,15 +336,7 @@ namespace Galet
 
         static void ToggleIcons()
         {
-            IntPtr prog = Native.FindWindow("Progman", null);
-            IntPtr view = Native.FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null);
-            if (view == IntPtr.Zero)
-                Native.EnumWindows(delegate (IntPtr h, IntPtr l)
-                {
-                    IntPtr v = Native.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
-                    if (v != IntPtr.Zero) { view = v; return false; }
-                    return true;
-                }, IntPtr.Zero);
+            IntPtr view = DesktopView();
             if (view != IntPtr.Zero) Native.PostMessage(view, 0x0111 /*WM_COMMAND*/, new IntPtr(0x7402), IntPtr.Zero);
         }
 

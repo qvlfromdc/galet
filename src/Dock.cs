@@ -803,14 +803,16 @@ namespace Galet
             }
             else
             {
+                Brush bg, fg; // sans icône : l'initiale, dans le style choisi comme les autres
+                IconStyle.Tile(IconStyle.Current, Color.FromRgb(130, 177, 255), Color.FromRgb(61, 90, 254), P.Accent, P.Dark, out bg, out fg);
                 g.Children.Add(new Border
                 {
                     Width = IconSize, Height = IconSize, CornerRadius = new CornerRadius(12),
-                    Background = new LinearGradientBrush(Color.FromRgb(130, 177, 255), Color.FromRgb(61, 90, 254), 90),
+                    Background = bg,
                     Child = new TextBlock
                     {
                         Text = string.IsNullOrEmpty(it.Name) ? "?" : it.Name.Substring(0, 1).ToUpperInvariant(),
-                        Foreground = Brushes.White, FontSize = 22, FontWeight = FontWeights.SemiBold,
+                        Foreground = fg, FontSize = 22, FontWeight = FontWeights.SemiBold,
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                     }
                 });
@@ -979,7 +981,9 @@ namespace Galet
         }
 
         /// <summary>Logo Windows : quatre carreaux bleus en dégradé.</summary>
-        static ImageSource WindowsMark()
+        static ImageSource WindowsMark() { return windowsMark ?? (windowsMark = DrawWindowsMark()); }
+        static ImageSource windowsMark;
+        static ImageSource DrawWindowsMark()
         {
             const double size = 24, gap = 1.6, half = (size - gap) / 2;
             var grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1), MappingMode = BrushMappingMode.RelativeToBoundingBox };
@@ -1685,45 +1689,17 @@ namespace Galet
             }
         }
 
+        /// <summary>L'essentiel seulement : tout le reste est dans les réglages.</summary>
         void FillGaletMenu(ContextMenu menu)
         {
-            menu.Items.Add(new MenuItem { Header = "Galet", FontWeight = FontWeights.SemiBold, IsHitTestVisible = false });
-            menu.Items.Add(MenuSep());
-            menu.Items.Add(Item("Réglages de Galet…", delegate { Shell.OpenSettings(); }));
-            menu.Items.Add(Item("Nouveau dossier dans le dock", delegate { NewFolder(null); }));
-            menu.Items.Add(Item("Nouveau dossier sur le bureau", delegate { Shell.NewDesktopFolder(); }));
-            menu.Items.Add(MenuSep());
-
-            var startup = Item("Lancer au démarrage de Windows", null);
-            startup.IsChecked = Startup.Enabled;
-            startup.Click += delegate
+            if (Updater.Ready != null)
             {
-                cfg.StartWithWindows = !Startup.Enabled;
-                Startup.Enabled = cfg.StartWithWindows;
-                cfg.Save();
-            };
-            menu.Items.Add(startup);
-
-            var running = Item("Afficher les applis ouvertes", null);
-            running.IsChecked = cfg.ShowRunningApps;
-            running.Click += delegate { cfg.ShowRunningApps = !cfg.ShowRunningApps; cfg.Save(); Shell.ConfigChanged(); };
-            menu.Items.Add(running);
-
-            var zoom = Item("Zoom au survol", null);
-            zoom.IsChecked = cfg.Magnification > 0;
-            zoom.Click += delegate { cfg.Magnification = cfg.Magnification > 0 ? 0 : 0.38; cfg.Save(); };
-            menu.Items.Add(zoom);
-
-            menu.Items.Add(MenuSep());
-            menu.Items.Add(Item(Shell.Live.IsActive ? "Changer le fond d'écran animé…" : "Choisir un fond d'écran animé…", delegate { Shell.PickWallpaper(); }));
-            if (Shell.Live.IsActive) menu.Items.Add(Item("Retirer le fond d'écran animé", delegate { Shell.RemoveWallpaper(); }));
-
-            menu.Items.Add(MenuSep());
-            menu.Items.Add(Item("Modifier la configuration…", delegate
-            {
-                try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + GaletConfig.FilePath + "\"") { UseShellExecute = true }); } catch { }
-            }));
-            menu.Items.Add(Item("Recharger la configuration", delegate { Shell.ReloadConfig(); }));
+                menu.Items.Add(Item("Relancer pour mettre à jour", delegate { Updater.Relaunch(); }));
+                menu.Items.Add(MenuSep());
+            }
+            menu.Items.Add(Item("Créer un dossier dans le dock", delegate { NewFolder(null); }));
+            menu.Items.Add(Item("Changer le fond d'écran", delegate { Shell.PickWallpaper(); }));
+            menu.Items.Add(Item("Réglages", delegate { Shell.OpenSettings(); }));
             menu.Items.Add(MenuSep());
             menu.Items.Add(Item("Quitter Galet", delegate { Shell.Shutdown(); }));
         }

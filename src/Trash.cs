@@ -150,6 +150,7 @@ namespace Galet
     partial class Dock
     {
         Image trashImage;
+        static readonly ImageSource[] trashIcons = new ImageSource[2]; // vide, pleine : lues une fois
         bool trashFull, trashChecking;
         DateTime trashChecked = DateTime.MinValue;
         long trashCount = -1;
@@ -173,7 +174,7 @@ namespace Galet
         void SetTrashIcon()
         {
             if (trashImage == null) return;
-            var icon = RecycleBin.Icon(trashFull);
+            var icon = trashIcons[trashFull ? 1 : 0] ?? (trashIcons[trashFull ? 1 : 0] = RecycleBin.Icon(trashFull));
             trashImage.Source = IconStyle.Apply(icon, IconStyle.Current, P.Accent);
         }
 

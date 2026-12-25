@@ -44,6 +44,7 @@ namespace Galet
                     return 0;
                 }
                 if (quit) return 0;
+                if (Updater.InstallPending()) return 0; // la nouvelle version s'installe et relance le dock
 
                 var quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
                 Fluid.Setup();
@@ -83,7 +84,7 @@ namespace Galet
                 }) { IsBackground = true };
                 reloader.Start();
 
-                app.Startup += delegate { Shell.Start(app); Heartbeat.Relaunch = RelaunchSelf; Heartbeat.Start(); Updater.Start(); };
+                app.Startup += delegate { Shell.Start(app); Heartbeat.Relaunch = RelaunchSelf; Heartbeat.Start(); Updater.Start(); WhatsNew.AfterUpdate(); };
                 app.Run();
                 WindowsTaskbar.Restore();
                 return 0;

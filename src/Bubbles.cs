@@ -220,7 +220,7 @@ namespace Galet
                     Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill }
                 });
             body.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(ink) });
-            body.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(190, ink.R, ink.G, ink.B)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 12) });
+            body.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(190, ink.R, ink.G, ink.B)), TextWrapping = TextWrapping.Wrap, MaxHeight = 54, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 12) });
             var bar = new StackPanel { Orientation = Orientation.Horizontal };
             body.Children.Add(bar);
 

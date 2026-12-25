@@ -12,7 +12,9 @@ namespace Galet
     /// </summary>
     static class IconStyle
     {
-        static readonly Dictionary<string, ImageSource> cache = new Dictionary<string, ImageSource>();
+        // Rangé avec l'image d'origine : quand elle ne sert plus, ses versions stylisées sont libérées avec elle.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageSource, Dictionary<string, ImageSource>> cache =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<ImageSource, Dictionary<string, ImageSource>>();
 
         static string current;
         /// <summary>Style en cours (fixé par le dock au démarrage et à chaque rechargement des réglages).</summary>
@@ -21,13 +23,20 @@ namespace Galet
         public static ImageSource Apply(ImageSource src, string style, Color accent)
         {
             if (src == null || string.IsNullOrEmpty(style) || style == "default") return src;
-            string key = src.GetHashCode() + "|" + style + "|" + accent;
+            string key = style + "|" + accent;
+            var mine = cache.GetOrCreateValue(src);
             ImageSource done;
-            if (cache.TryGetValue(key, out done)) return done;
+            lock (mine) if (mine.TryGetValue(key, out done)) return done;
 
             var bs = src as BitmapSource ?? Render(src, 256);
             if (bs == null) return src;
-            return cache[key] = Convert(bs, style, accent);
+            done = Convert(bs, style, accent);
+            lock (mine)
+            {
+                if (mine.Count >= 4) mine.Clear(); // on essaie des couleurs dans les réglages : les anciennes ne restent pas
+                mine[key] = done;
+            }
+            return done;
         }
 
         /// <summary>Le calcul lui-même, sans mémoire.</summary>
@@ -38,6 +47,7 @@ namespace Galet
             var px = new byte[h * stride];
             conv.CopyPixels(px, stride, 0);
 
+            double even = style == "tinted" ? Evenness(px) : 1;
             for (int i = 0; i < px.Length; i += 4)
             {
                 double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0, a = px[i + 3] / 255.0;
@@ -49,7 +59,7 @@ namespace Galet
                         r = Math.Pow(r, 1.35) * 0.78; g = Math.Pow(g, 1.35) * 0.78; b = Math.Pow(b, 1.35) * 0.78;
                         break;
                     case "tinted": // monochrome dans la couleur d'accent
-                        double t = 0.18 + 0.95 * Math.Pow(lum, 0.85);
+                        double t = 0.18 + 0.95 * Math.Pow(lum, 0.85 * even);
                         r = Math.Min(1, accent.R / 255.0 * t * 1.15); g = Math.Min(1, accent.G / 255.0 * t * 1.15); b = Math.Min(1, accent.B / 255.0 * t * 1.15);
                         break;
                     case "clear":  // verre : blanc laiteux, légèrement transparent
@@ -72,6 +82,20 @@ namespace Galet
             return wb;
         }
 
+        /// <summary>Icône sombre éclaircie, icône claire assombrie : une fois teintées, elles ont toutes la même force de couleur.</summary>
+        static double Evenness(byte[] px)
+        {
+            double sum = 0, n = 0;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                double a = px[i + 3] / 255.0;
+                sum += a * (0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2]) / 255.0; n += a;
+            }
+            if (n < 1) return 1;
+            double mean = Math.Max(0.04, Math.Min(0.96, sum / n));
+            return Math.Max(0.45, Math.Min(2.2, Math.Log(0.5) / Math.Log(mean)));
+        }
+
         /// <summary>Couleurs d'une tuile dessinée par Galet (Bloc-notes, Paramètres…) selon le style.</summary>
         public static void Tile(string style, Color c1, Color c2, Color accent, bool dark, out Brush background, out Brush glyph)
         {
@@ -82,8 +106,8 @@ namespace Galet
                     glyph = new SolidColorBrush(Accent.Mix(c1, Colors.White, 0.35));
                     break;
                 case "tinted":
-                    background = Gradient(Color.FromRgb(34, 34, 42), Color.FromRgb(18, 18, 24));
-                    glyph = new SolidColorBrush(accent);
+                    background = Gradient(Accent.Mix(accent, Colors.Black, 0.28), Accent.Mix(accent, Colors.Black, 0.5));
+                    glyph = new SolidColorBrush(Accent.Mix(accent, Colors.White, 0.55));
                     break;
                 case "clear":
                     background = Gradient(Color.FromArgb(110, 255, 255, 255), Color.FromArgb(60, 255, 255, 255));

@@ -43,7 +43,9 @@ namespace Galet
         public static void SnapToGrid(Native.RECT m, string selfId, ref int x, ref int y)
         {
             int cw = CellW(m), ch = CellH(m), mg = Margin(m);
-            int cols = Math.Max(1, (m.right - m.left - mg * 2) / cw), rows = Math.Max(1, (m.bottom - m.top - mg * 2) / ch);
+            // La dernière rangée s'arrête au-dessus du dock : un dossier caché dessous serait inaccessible.
+            int dock = (int)Math.Round(100 * Monitors.Scale(m) * (Shell.Cfg.DockSize <= 0 ? 1 : Shell.Cfg.DockSize));
+            int cols = Math.Max(1, (m.right - m.left - mg * 2) / cw), rows = Math.Max(1, (m.bottom - m.top - mg * 2 - dock) / ch);
             int cx = Math.Max(0, Math.Min(cols - 1, (int)Math.Round((double)(x - m.left - mg) / cw)));
             int cy = Math.Max(0, Math.Min(rows - 1, (int)Math.Round((double)(y - m.top - mg) / ch)));
             var taken = new HashSet<int>();
@@ -53,6 +55,14 @@ namespace Galet
                 int fx = (int)Math.Round((double)(f.X - m.left - mg) / cw), fy = (int)Math.Round((double)(f.Y - m.top - mg) / ch);
                 taken.Add(fy * 1000 + fx);
             }
+            // Une case sous un widget compte comme prise : le dossier y serait invisible.
+            foreach (var w in Shell.WidgetRects())
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int l = m.left + mg + c * cw, t = m.top + mg + r * ch;
+                        if (l < w.right && l + cw > w.left && t < w.bottom && t + ch > w.top) taken.Add(r * 1000 + c);
+                    }
             // Spirale autour de la case visée jusqu'à une case libre.
             for (int r = 0; r < Math.Max(cols, rows); r++)
                 for (int dy = -r; dy <= r; dy++)
@@ -65,6 +75,14 @@ namespace Galet
                         y = m.top + mg + ny * ch;
                         return;
                     }
+        }
+
+        /// <summary>Dossier hors de l'écran (résolution changée) ou caché sous un widget : même sans grille, on le ramène.</summary>
+        static bool Lost(DesktopFolder f, Native.RECT m)
+        {
+            int cx = f.X + CellW(m) / 2, cy = f.Y + CellH(m) / 2;
+            if (cx < m.left || cx > m.right || cy < m.top || cy > m.bottom) return true;
+            return Shell.WidgetRects().Any(w => cx > w.left && cx < w.right && cy > w.top && cy < w.bottom);
         }
 
         public void Start()
@@ -80,7 +98,7 @@ namespace Galet
                     f.X = x; f.Y = y;
                     placed = true;
                 }
-                else if (Shell.Cfg.FolderGrid)
+                else if (Shell.Cfg.FolderGrid || Lost(f, mon))
                 {
                     int x = f.X, y = f.Y;
                     SnapToGrid(mon, f.Id, ref x, ref y);
@@ -92,9 +110,16 @@ namespace Galet
             }
             if (placed) Shell.Cfg.Save();
             watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            watchdog.Tick += delegate { foreach (var t in tiles) t.EnsureAttached(); };
+            watchdog.Tick += delegate
+            {
+                // L'Explorateur a redémarré : nos fenêtres sont parties avec le bureau, on les recrée.
+                if (tiles.Any(t => t.Gone)) { watchdog.Stop(); Shell.RebuildFolders(); return; }
+                foreach (var t in tiles) t.EnsureAttached();
+            };
             watchdog.Start();
         }
+
+        public void Open(string id, bool rename) { var t = tiles.FirstOrDefault(x => x.Id == id); if (t != null) t.Open(rename); }
 
         public void Close()
         {
@@ -122,6 +147,9 @@ namespace Galet
         static GaletConfig cfg { get { return Shell.Cfg; } }
         DesktopFolder Folder { get { return cfg.DesktopFolders.FirstOrDefault(f => f.Id == id); } }
 
+        public string Id { get { return id; } }
+        public void Open(bool rename) { FolderPanel.Open(id, mon, hwnd, rename); }
+        public bool Gone { get { return hwnd != IntPtr.Zero && !Native.IsWindow(hwnd); } }
         public DesktopFolderTile(string id, Native.RECT monitor) { this.id = id; mon = monitor; }
 
         int PxW { get { return (int)Math.Round(TileW * K * Monitors.Scale(mon)); } }
@@ -242,7 +270,7 @@ namespace Galet
             add("Ouvrir", () => FolderPanel.Open(id, mon, hwnd, false));
             add("Renommer…", () => FolderPanel.Open(id, mon, hwnd, true));
             m.Items.Add(new Separator());
-            add("Nouveau dossier", () => { cfg.DesktopFolders.Add(DesktopFolder.Create(FolderStore.NewName(cfg))); Shell.SaveAndRefreshFolders(); });
+            add("Nouveau dossier", () => Shell.NewDesktopFolder());
             m.Items.Add(new Separator());
             FolderPanel.AddDelete(m, f);
             return m;
@@ -423,7 +451,8 @@ namespace Galet
             Action commit = () =>
             {
                 string n = (title.Text ?? "").Trim();
-                if (n.Length > 0 && n != f.Name) { f.Name = n; Shell.SaveAndRefreshFolders(); }
+                var live = cfg.DesktopFolders.FirstOrDefault(x => x.Id == id); // réglages relus entre-temps
+                if (n.Length > 0 && live != null && n != live.Name) { f.Name = live.Name = n; Shell.SaveAndRefreshFolders(); }
                 else title.Text = f.Name;
             };
             title.LostKeyboardFocus += delegate { titleBox.Background = Brushes.Transparent; commit(); };
@@ -439,7 +468,7 @@ namespace Galet
             if (f.Items.Count == 0)
                 body.Children.Add(new TextBlock
                 {
-                    Text = "Glisse des raccourcis du bureau sur ce dossier.", Foreground = sub, FontSize = 13, Width = cols * CellW,
+                    Text = "Glisse des applis, des fichiers ou des dossiers ici.", Foreground = sub, FontSize = 13, Width = cols * CellW,
                     TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12)
                 });
             else
@@ -495,7 +524,14 @@ namespace Galet
                 var h = new WindowInteropHelper(w).Handle;
                 Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x80); // pas dans Alt+Tab
             };
-            w.Deactivated += delegate { if (open == w) Close(); };
+            var born = DateTime.UtcNow;
+            w.Deactivated += delegate
+            {
+                if (open != w) return;
+                // Le menu qui vient de se fermer reprend parfois la main une fraction de seconde : ce n'est pas un clic ailleurs.
+                if ((DateTime.UtcNow - born).TotalMilliseconds < 400) { w.Dispatcher.BeginInvoke(new Action(delegate { if (open == w) w.Activate(); }), DispatcherPriority.Background); return; }
+                Close();
+            };
             w.KeyDown += delegate (object o, KeyEventArgs e) { if (e.Key == Key.Escape && !title.IsKeyboardFocused) Close(); };
             w.DragOver += delegate (object o, DragEventArgs e) { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
             w.Drop += delegate (object o, DragEventArgs e)
@@ -572,8 +608,16 @@ namespace Galet
                 var menu = new ContextMenu { PlacementTarget = cell };
                 var openItem = new MenuItem { Header = "Ouvrir" };
                 openItem.Click += delegate { Close(); Run(e); };
-                var outItem = new MenuItem { Header = "Remettre sur le bureau" };
-                outItem.Click += delegate { Close(); FolderStore.TakeOut(f, e); Shell.SaveAndRefreshFolders(); };
+                bool stored = e.Path != null && e.Path.StartsWith(FolderStore.Root, StringComparison.OrdinalIgnoreCase);
+                var outItem = new MenuItem { Header = stored ? "Remettre sur le bureau" : "Retirer du dossier" };
+                outItem.Click += delegate
+                {
+                    Close();
+                    var live = cfg.DesktopFolders.FirstOrDefault(x => x.Id == f.Id);
+                    var item = live == null ? null : live.Items.FirstOrDefault(x => x.Path == e.Path);
+                    if (item != null) FolderStore.TakeOut(live, item);
+                    Shell.SaveAndRefreshFolders();
+                };
                 menu.Items.Add(openItem);
                 menu.Items.Add(outItem);
                 menu.IsOpen = true;

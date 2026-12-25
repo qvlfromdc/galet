@@ -1,9 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -17,9 +17,7 @@ namespace Galet
     /// </summary>
     static class Updater
     {
-        [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public int Size; public uint Time; }
-        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
-
+        const string FileName = "Galet.exe";
         const long MaxSize = 200L << 20;
         internal static string Address = Text("maj.txt"), Version = Text("version.txt"), PublicKey = Text("maj-cle.xml");
         internal static string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Galet");
@@ -31,53 +29,151 @@ namespace Galet
                 return s == null ? "" : new StreamReader(s, Encoding.UTF8).ReadToEnd().Trim();
         }
 
+        /// <summary>Chemin de la nouvelle version vérifiée, prête à s'installer (null s'il n'y en a pas).</summary>
+        public static volatile string Ready;
+        static string readyVersion;
+        static string Dir { get { return Path.Combine(InstallDir, "maj"); } }
+        static string Sheet { get { return Path.Combine(Dir, "fiche.txt"); } }
+        static string Exe { get { return Path.Combine(Dir, FileName); } }
+
+        // Seulement pour la copie installée : une version de développement ne se remplace pas toute seule.
+        static bool Active
+        {
+            get
+            {
+                string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                return Address.Length > 0 && PublicKey.Length > 0 && string.Equals(here, InstallDir, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         public static void Start()
         {
-            // Seulement pour la copie installée : une version de développement ne se remplace pas toute seule.
-            string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            if (thread != null || Address.Length == 0 || PublicKey.Length == 0 || !string.Equals(here, InstallDir, StringComparison.OrdinalIgnoreCase)) return;
+            if (thread != null || !Active) return;
             thread = new Thread(Loop) { IsBackground = true, Name = "Galet mises à jour", Priority = ThreadPriority.BelowNormal };
             thread.Start();
         }
 
+        /// <summary>Avant d'afficher le dock : installe la version téléchargée la dernière fois, si on n'a pas cliqué sur « Relancer ».</summary>
+        public static bool InstallPending()
+        {
+            try
+            {
+                if (!Active || !File.Exists(Sheet) || !GaletConfig.Load().AutoUpdate || Pending() == null) return false;
+                Install();
+                return true;
+            }
+            catch (Exception ex) { Log.Write("Mise à jour au démarrage : " + ex.Message); return false; }
+        }
+
         static void Loop()
         {
-            string ready = null;
-            int minutes = 0;
+            bool failed = false;
+            DateTime check = DateTime.UtcNow.AddMinutes(1), ask = DateTime.MinValue;
+            Thread.Sleep(20000);
+            try { if (File.Exists(Sheet) && Pending() != null) Ready = Exe; else if (Directory.Exists(Dir)) Directory.Delete(Dir, true); } // reste de la mise à jour précédente
+            catch { }
             while (true)
             {
-                Thread.Sleep(60000);
                 try
                 {
-                    if (!Shell.Cfg.AutoUpdate) { minutes = 0; continue; }
-                    // Deux minutes après le démarrage, puis toutes les trois heures.
-                    if (ready == null && minutes++ % 180 == 1) ready = Fetch();
-                    if (ready != null && Quiet()) { Install(ready); ready = null; }
+                    if (Shell.Cfg.AutoUpdate && DateTime.UtcNow >= check)
+                    {
+                        check = DateTime.UtcNow.AddMinutes(15); // panne de réseau : nouvel essai bientôt
+                        string before = readyVersion;
+                        if (Fetch() != null) { Ready = Exe; if (readyVersion != before) ask = DateTime.MinValue; }
+                        check = DateTime.UtcNow.AddHours(3);
+                        failed = false;
+                    }
                 }
-                catch (Exception ex) { ready = null; Log.Write("Mise à jour : " + ex.Message); }
+                catch (Exception ex) { if (!failed) Log.Write("Mise à jour : " + ex.Message); failed = true; }
+                try
+                {
+                    if (Ready != null && Shell.Cfg.AutoUpdate && DateTime.UtcNow >= ask && FullscreenWatch.Monitor == IntPtr.Zero)
+                    {
+                        ask = DateTime.UtcNow.AddHours(4);
+                        Shell.App.Dispatcher.BeginInvoke(new Action(Offer));
+                    }
+                }
+                catch (Exception ex) { Log.Write("Mise à jour : " + ex.Message); }
+                Thread.Sleep(30000);
             }
+        }
+
+        static void Offer()
+        {
+            Bubbles.Ask("Mise à jour prête", "Galet se relance en quelques secondes. Sinon, elle s'installera au prochain démarrage.", null, 45,
+                new KeyValuePair<string, Action>("Relancer", Relaunch),
+                new KeyValuePair<string, Action>("Plus tard", null));
+        }
+
+        /// <summary>« Relancer » : installe la nouvelle version, qui rouvre le dock et montre les nouveautés.</summary>
+        public static void Relaunch()
+        {
+            try
+            {
+                if (Pending() == null) { Ready = null; throw new InvalidDataException("téléchargement abîmé"); }
+                Install();
+                Ready = null;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Mise à jour : " + ex.Message);
+                Bubbles.Ask("La mise à jour n'a pas démarré", "Galet réessaiera plus tard.", null, 10, new KeyValuePair<string, Action>("D'accord", null));
+            }
+        }
+
+        /// <summary>Lit une fiche et vérifie sa signature. Le nom « Galet » est signé avec : la fiche d'une autre appli est refusée.</summary>
+        static string[] Read(string text)
+        {
+            string[] sheet = text.Replace("\r", "").Trim().Split('\n');
+            if (sheet.Length != 4 || sheet[2] != FileName) throw new InvalidDataException("fiche illisible");
+            if (!Signed("Galet\n" + sheet[0] + "\n" + sheet[1] + "\n" + sheet[2], sheet[3])) throw new InvalidDataException("signature refusée");
+            return sheet;
+        }
+
+        static bool Newer(string version)
+        {
+            long mine, theirs;
+            return long.TryParse(version, out theirs) && long.TryParse(Version, out mine) && theirs > mine;
+        }
+
+        static bool Matches(byte[] data, string hash)
+        {
+            using (var sha = SHA256.Create())
+                return string.Equals(BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Version déjà téléchargée, revérifiée entièrement. Null si elle manque, est abîmée ou n'est pas plus récente.</summary>
+        internal static string Pending()
+        {
+            try
+            {
+                if (!File.Exists(Sheet) || !File.Exists(Exe)) return null;
+                var sheet = Read(File.ReadAllText(Sheet));
+                if (!Newer(sheet[0]) || !Matches(File.ReadAllBytes(Exe), sheet[1])) return null;
+                return readyVersion = sheet[0];
+            }
+            catch (Exception ex) { Log.Write("Mise à jour téléchargée : " + ex.Message); return null; }
         }
 
         /// <summary>Télécharge la nouvelle version et la vérifie. Renvoie son chemin, ou null si on est à jour.</summary>
         internal static string Fetch()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            string[] sheet = Encoding.UTF8.GetString(Download(Address + "?" + DateTime.UtcNow.Ticks, 65536)).Replace("\r", "").Trim().Split('\n');
-            if (sheet.Length != 4) throw new InvalidDataException("fiche illisible");
-            string version = sheet[0], hash = sheet[1], file = sheet[2];
-            if (!Signed(version + "\n" + hash + "\n" + file, sheet[3])) throw new InvalidDataException("signature refusée");
-            long mine, theirs;
-            if (!long.TryParse(version, out theirs) || !long.TryParse(Version, out mine) || theirs <= mine) return null;
+            string text = Encoding.UTF8.GetString(Download(Address + "?" + DateTime.UtcNow.Ticks, 65536));
+            var sheet = Read(text);
+            if (!Newer(sheet[0])) return null;
+            if (Pending() == sheet[0]) return Exe;
 
-            byte[] data = Download(Address.Substring(0, Address.LastIndexOf('/') + 1) + Uri.EscapeDataString(file) + "?" + version, MaxSize);
-            using (var sha = SHA256.Create())
-                if (!string.Equals(BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("fichier incomplet ou différent");
-            string dir = Path.Combine(InstallDir, "maj"), path = Path.Combine(dir, "Galet.exe");
-            Directory.CreateDirectory(dir);
-            File.WriteAllBytes(path, data);
-            Log.Write("Mise à jour " + version + " téléchargée.");
-            return path;
+            byte[] data = Download(Address.Substring(0, Address.LastIndexOf('/') + 1) + FileName + "?" + sheet[0], MaxSize);
+            if (!Matches(data, sheet[1])) throw new InvalidDataException("fichier incomplet ou différent");
+            Directory.CreateDirectory(Dir);
+            if (File.Exists(Sheet)) File.Delete(Sheet);
+            File.WriteAllBytes(Exe, data);
+            File.WriteAllText(Sheet, text); // la fiche en dernier : sans elle, le téléchargement ne compte pas
+            readyVersion = sheet[0];
+            Log.Write("Mise à jour " + sheet[0] + " téléchargée.");
+            return Exe;
         }
 
         internal static bool Signed(string text, string signature)
@@ -110,20 +206,12 @@ namespace Galet
             }
         }
 
-        /// <summary>Le dock disparaît une seconde ou deux : on attend une pause, hors jeu et réglages fermés.</summary>
-        static bool Quiet()
+        static void Install()
         {
-            Mutex m;
-            if (Mutex.TryOpenExisting("Local\\Galet.Launcher", out m)) { m.Dispose(); return false; }
-            if (FullscreenWatch.Monitor != IntPtr.Zero) return false;
-            var i = new LASTINPUTINFO { Size = Marshal.SizeOf(typeof(LASTINPUTINFO)) };
-            return GetLastInputInfo(ref i) && unchecked((uint)Environment.TickCount - i.Time) > 120000;
-        }
-
-        static void Install(string exe)
-        {
+            // La fiche s'en va avant l'essai : si l'installation échoue, le dock repart normalement au lieu de recommencer en boucle.
+            File.Delete(Sheet);
             Log.Write("Installation de la mise à jour.");
-            Process.Start(new ProcessStartInfo(exe, "--maj") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            Process.Start(new ProcessStartInfo(Exe, "--maj") { UseShellExecute = false, WorkingDirectory = InstallDir });
         }
     }
 }

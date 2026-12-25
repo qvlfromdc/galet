@@ -1,0 +1,7 @@
+# 202612250100 | 25 décembre 2026
+Mises à jour automatiques : Galet télécharge les nouvelles versions tout seul et te propose de relancer.
+Beaucoup moins de mémoire : Une fuite faisait gonfler Galet au fil des heures. Elle est réglée.
+Des dossiers visibles : Un nouveau dossier ne se cache plus sous les widgets et s'ouvre tout de suite pour être nommé.
+Des icônes assorties : Les couleurs sont plus régulières d'une appli à l'autre, et Galet te prévient quand Windows protège certains raccourcis.
+Rangement plus libre : Les dossiers acceptent aussi les documents et les dossiers.
+Un menu plus simple : Le clic droit sur le dock va à l'essentiel, et tu peux y créer un dossier. Le reste est dans les réglages.

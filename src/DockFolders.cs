@@ -35,7 +35,7 @@ namespace Galet
             OpenFolder(it, rename);
         }
 
-        void CloseFolder()
+        public void CloseFolder()
         {
             if (folderPopup == null) return;
             var w = folderPopup;
@@ -68,7 +68,7 @@ namespace Galet
             Action commit = () =>
             {
                 string n = (title.Text ?? "").Trim();
-                if (n.Length > 0 && n != folder.Name) { folder.Name = n; cfg.Save(); Shell.ConfigChanged(); }
+                if (n.Length > 0 && n != folder.Name && cfg.Pinned.Contains(folder)) { folder.Name = n; cfg.Save(); Shell.ConfigChanged(); }
                 else title.Text = folder.Name;
             };
             title.LostKeyboardFocus += delegate { titleBox.Background = Brushes.Transparent; commit(); };
@@ -120,7 +120,14 @@ namespace Galet
                 long ex = Native.GetWindowLong(h, -20 /*GWL_EXSTYLE*/);
                 Native.SetWindowLong(h, -20, ex | 0x80 /*WS_EX_TOOLWINDOW : pas dans Alt+Tab*/);
             };
-            w.Deactivated += delegate { if (folderPopup == w) CloseFolder(); };
+            var born = DateTime.UtcNow;
+            w.Deactivated += delegate
+            {
+                if (folderPopup != w) return;
+                // Le menu qui vient de se fermer reprend parfois la main une fraction de seconde : ce n'est pas un clic ailleurs.
+                if ((DateTime.UtcNow - born).TotalMilliseconds < 400) { w.Dispatcher.BeginInvoke(new Action(delegate { if (folderPopup == w) w.Activate(); }), System.Windows.Threading.DispatcherPriority.Background); return; }
+                CloseFolder();
+            };
             w.KeyDown += delegate (object o, KeyEventArgs e) { if (e.Key == Key.Escape && !title.IsKeyboardFocused) CloseFolder(); };
             w.ContentRendered += delegate
             {
@@ -294,7 +301,7 @@ namespace Galet
         {
             folder.Items.Remove(child);
             int at = cfg.Pinned.IndexOf(folder);
-            if (keepInDock) cfg.Pinned.Insert(at + 1, child);
+            if (keepInDock) { if (at < 0) cfg.Pinned.Add(child); else cfg.Pinned.Insert(at + 1, child); }
             Tidy(folder);
             cfg.Save();
             Shell.ConfigChanged();

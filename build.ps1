@@ -20,7 +20,7 @@ $common = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/utf
 
 # Mises à jour : numéro de cette version, adresse de la fiche en ligne, clé publique qui vérifie la signature.
 if (-not $LanceurSeul -or -not (Test-Path "$out\version.txt")) { [IO.File]::WriteAllText("$out\version.txt", (Get-Date -Format 'yyyyMMddHHmm')) }
-$update = @("/resource:$out\version.txt,version.txt", "/resource:$here\ressources\maj.txt,maj.txt", "/resource:$here\ressources\maj-cle.xml,maj-cle.xml")
+$update = @("/resource:$out\version.txt,version.txt", "/resource:$here\ressources\maj.txt,maj.txt", "/resource:$here\ressources\maj-cle.xml,maj-cle.xml", "/resource:$here\ressources\nouveautes.txt,nouveautes.txt")
 
 # ---- GaletDock.exe (le dock)
 # API Windows modernes (conversion des vidéos, image fixe d'une vidéo).

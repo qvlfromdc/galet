@@ -115,6 +115,12 @@ namespace Galet
             double zoom = cfg.Magnification;
             Press(El<CheckBox>("TglZoom")); check("loupe coupée", (cfg.Magnification > 0) != (zoom > 0));
             Press(El<CheckBox>("TglZoom")); check("loupe rétablie à sa force", Math.Abs(cfg.Magnification - zoom) < 0.001);
+            int before = cfg.Pinned.Count;
+            Press(El<Button>("BtnNewDockFolder")); Press(El<Button>("BtnNewDockFolder"));
+            check("dossiers créés dans le dock", cfg.Pinned.Count == before + 2 && cfg.Pinned.Last().IsFolder() && cfg.Pinned.Last().Name != cfg.Pinned[before].Name);
+            bool run = cfg.ShowRunningApps;
+            Press(El<CheckBox>("TglRunning")); check("applis ouvertes masquées", cfg.ShowRunningApps != run);
+            Press(El<CheckBox>("TglRunning")); check("applis ouvertes rétablies", cfg.ShowRunningApps == run);
             GoTo("Home"); Wait(300);
             GoTo("Widgets"); Wait(400);
             foreach (var n in new[] { "TglWWeather", "TglWSystem", "TglWNetwork", "TglWDevices" }) if (El<CheckBox>(n).IsChecked != true) Press(El<CheckBox>(n));

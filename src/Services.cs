@@ -791,6 +791,48 @@ namespace Galet
         }
     }
 
+    /// <summary>Bureau commun à tous les comptes : les installateurs y posent leurs raccourcis, et Windows le protège.</summary>
+    static class PublicDesktop
+    {
+        public static string Folder { get { return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory); } }
+
+        public static int Count
+        {
+            get { try { return Directory.GetFiles(Folder, "*.lnk").Length + Directory.GetFiles(Folder, "*.url").Length; } catch { return 0; } }
+        }
+
+        public static bool CanWrite
+        {
+            get
+            {
+                try
+                {
+                    string test = System.IO.Path.Combine(Folder, ".galet-test");
+                    File.WriteAllText(test, "");
+                    File.Delete(test);
+                    return true;
+                }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>Demande à Windows (fenêtre administrateur) que ce compte puisse modifier ces raccourcis. Faux si c'est refusé.</summary>
+        public static bool Allow()
+        {
+            try
+            {
+                string user = Environment.UserDomainName + "\\" + Environment.UserName;
+                var psi = new System.Diagnostics.ProcessStartInfo("icacls.exe", "\"" + Folder + "\" /grant \"" + user + "\":(OI)(CI)M /T")
+                {
+                    Verb = "runas", UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                using (var p = System.Diagnostics.Process.Start(psi)) p.WaitForExit(20000);
+                return CanWrite;
+            }
+            catch (System.ComponentModel.Win32Exception) { return false; }
+        }
+    }
+
     // ------------------------------------------------------------------ Icônes
 
     static class IconHelper
@@ -810,7 +852,7 @@ namespace Galet
                 if (s2 != null) s = s2;
             }
             s = Enhance(s);
-            cache[path] = s;
+            if (s != null) cache[path] = s; // icône pas encore lisible (disque lent, appli en cours de mise à jour) : on réessaiera
             return s;
         }
 
@@ -1313,7 +1355,7 @@ namespace Galet
             {
                 foreach (var e in f.Items.ToList())
                 {
-                    if (e.Path != null && File.Exists(e.Path)) continue;
+                    if (e.Path != null && (File.Exists(e.Path) || Directory.Exists(e.Path))) continue;
                     f.Items.Remove(e);
                     changed = true;
                     if (e.Origin != null && File.Exists(e.Origin)) Add(f, e.Origin);
@@ -1324,13 +1366,11 @@ namespace Galet
 
         public static string Root { get { return System.IO.Path.Combine(GaletConfig.Folder, "dossiers"); } }
         static string Dir(DesktopFolder f) { string d = System.IO.Path.Combine(Root, f.Id); Directory.CreateDirectory(d); return d; }
+        /// <summary>Sur le bureau, l'original reste à sa place si on ne peut pas le déplacer.</summary>
         public static string UserDesktop { get { return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
 
-        static readonly string[] Allowed = { ".lnk", ".url", ".exe", ".appref-ms" };
-        public static bool CanAdd(string file)
-        {
-            return File.Exists(file) && Allowed.Contains(System.IO.Path.GetExtension(file).ToLowerInvariant());
-        }
+        static readonly string[] Shortcuts = { ".lnk", ".url", ".appref-ms" };
+        public static bool CanAdd(string file) { return File.Exists(file) || Directory.Exists(file); }
 
         static string Unique(string dir, string fileName)
         {
@@ -1347,15 +1387,16 @@ namespace Galet
             if (!CanAdd(file)) return true;
             if (f.Items.Any(e => string.Equals(e.Path, file, StringComparison.OrdinalIgnoreCase))) return true;
             string name = System.IO.Path.GetFileNameWithoutExtension(file);
-            string dest = Unique(Dir(f), System.IO.Path.GetFileName(file));
+            string dest = null;
             bool moved = true;
-            if (System.IO.Path.GetExtension(file).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            if (!Shortcuts.Contains(System.IO.Path.GetExtension(file).ToLowerInvariant()) || Directory.Exists(file))
             {
-                // Un programme n'est pas déplacé (il cesserait de fonctionner) : on range un raccourci vers lui.
+                // Un programme, un document ou un dossier n'est jamais déplacé : on range seulement un accès vers lui.
+                if (string.IsNullOrEmpty(name)) name = file;
                 f.Items.Add(new FolderEntry { Path = file, Origin = null, Name = name });
                 return true;
             }
-            try { File.Move(file, dest); }
+            try { dest = Unique(Dir(f), System.IO.Path.GetFileName(file)); File.Move(file, dest); }
             catch (Exception)
             {
                 try { File.Copy(file, dest); moved = false; }

@@ -418,6 +418,8 @@ namespace Galet
                 var cb = El<CheckBox>(name);
                 cb.Click += delegate { set(cb.IsChecked == true); Save(); };
             };
+            toggle("TglRunning", v => cfg.ShowRunningApps = v);
+            El<Button>("BtnNewDockFolder").Click += delegate { AddDockFolder(); };
             toggle("TglDockMedia", v => cfg.DockMedia = v);
             toggle("TglDockClaude", v => { if (!v) ClaudeLien.Disconnect(); cfg.DockClaude = v && ConnectClaude(); });
             toggle("TglTrash", v => cfg.DockTrash = v);
@@ -559,6 +561,7 @@ namespace Galet
                 El<RadioButton>(cfg.WallpaperLook ? "ThemeWall" : theme == "light" ? "ThemeLight" : theme == "dark" ? "ThemeDark" : "ThemeAuto").IsChecked = true;
                 El<CheckBox>("TglDockMedia").IsChecked = cfg.DockMedia;
                 El<CheckBox>("TglDockClaude").IsChecked = cfg.DockClaude;
+                El<CheckBox>("TglRunning").IsChecked = cfg.ShowRunningApps;
                 El<CheckBox>("TglTrash").IsChecked = cfg.DockTrash;
                 RefreshCursors();
                 El<CheckBox>("TglClipboard").IsChecked = cfg.ClipboardHistory;
@@ -582,6 +585,18 @@ namespace Galet
             }
             finally { loading = false; }
             QueueStage();
+        }
+
+        void AddDockFolder()
+        {
+            if (!capturing) try { cfg.Pinned = GaletConfig.Load().Pinned; } catch { } // le dock a pu changer entre-temps
+            var names = new HashSet<string>(cfg.Pinned.Where(p => p.IsFolder()).Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+            string name = "Dossier";
+            for (int i = 2; names.Contains(name); i++) name = "Dossier " + i;
+            cfg.Pinned.Add(PinnedApp.NewFolder(name));
+            pinnedEdited = true;
+            Save();
+            Toast("Dossier créé dans le dock", true);
         }
 
         void AddApp()

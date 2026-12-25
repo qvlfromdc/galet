@@ -36,6 +36,9 @@ namespace Galet
             CleanOld(dir);
 
             string dock = Path.Combine(dir, "GaletDock.exe");
+            // Première installation : tout est nouveau, la fenêtre « Nouveautés » attendra la prochaine version.
+            if (!File.Exists(dock) && TestDir == null)
+                try { File.WriteAllText(Path.Combine(GaletConfig.Folder, "version-vue.txt"), "neuf"); } catch { }
             bool dockChanged = Write(dock, Resource(asm, "GaletDock.exe"));
             string launcher = Path.Combine(dir, "Galet.exe");
             bool launcherChanged = Write(launcher, Payload.Program(asm.Location));

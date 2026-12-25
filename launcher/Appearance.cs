@@ -27,47 +27,26 @@ namespace Galet
             El<Button>("BtnPublicIcons").Click += delegate { AllowPublicDesktop(); };
         }
 
-        static string PublicDesktop { get { return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory); } }
-
         /// <summary>Les raccourcis posés par les installateurs sont dans le bureau commun, protégé :
         /// on demande une fois à Windows (fenêtre administrateur) d'autoriser ton compte à les modifier.</summary>
         void AllowPublicDesktop()
         {
-            if (Ask("Autoriser les raccourcis communs ?", "Certains raccourcis (jeux, Adobe…) sont dans un dossier protégé de Windows. Windows va te demander une autorisation administrateur, une seule fois, pour que ton compte puisse changer leur icône.\n\n" + PublicDesktop, false, "Continuer") != 0) return;
-            try
+            if (Ask("Assortir aussi les icônes protégées ?", "Certains raccourcis (jeux, Adobe…) sont dans un dossier protégé de Windows et gardent leurs couleurs. Windows va te demander une autorisation administrateur, une seule fois, pour que ton compte puisse changer leur icône.\n\n" + PublicDesktop.Folder, false, "Continuer") != 0) return;
+            if (PublicDesktop.Allow())
             {
-                string user = Environment.UserDomainName + "\\" + Environment.UserName;
-                var psi = new System.Diagnostics.ProcessStartInfo("icacls.exe", "\"" + PublicDesktop + "\" /grant \"" + user + "\":(OI)(CI)M /T")
-                {
-                    Verb = "runas", UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
-                };
-                using (var p = System.Diagnostics.Process.Start(psi)) p.WaitForExit(20000);
                 Save(); // le dock réessaie tout de suite
                 Toast("Raccourcis communs inclus", true);
-                LoadAppearance();
             }
-            catch (System.ComponentModel.Win32Exception) { Toast("Autorisation refusée : les raccourcis communs gardent leur icône"); }
-        }
-
-        static bool CanWritePublicDesktop()
-        {
-            try
-            {
-                string test = System.IO.Path.Combine(PublicDesktop, ".galet-test");
-                System.IO.File.WriteAllText(test, "");
-                System.IO.File.Delete(test);
-                return true;
-            }
-            catch { return false; }
+            else Toast("Pas d'autorisation : ces raccourcis gardent leur icône");
+            LoadAppearance();
         }
 
         void LoadAppearance()
         {
             string s = cfg.IconStyle ?? "default";
             El<RadioButton>(s == "dark" ? "IconDark" : s == "tinted" ? "IconTinted" : s == "clear" ? "IconClear" : s == "mono" ? "IconMono" : "IconDefault").IsChecked = true;
-            bool canPublic = CanWritePublicDesktop();
-            int publicCount = System.IO.Directory.Exists(PublicDesktop)
-                ? System.IO.Directory.GetFiles(PublicDesktop, "*.lnk").Length + System.IO.Directory.GetFiles(PublicDesktop, "*.url").Length : 0;
+            bool canPublic = PublicDesktop.CanWrite;
+            int publicCount = PublicDesktop.Count;
             El<StackPanel>("PublicIconsRow").Visibility = canPublic || publicCount == 0 ? Visibility.Collapsed : Visibility.Visible;
             El<TextBlock>("PublicIconsNote").Text = publicCount + (publicCount > 1 ? " raccourcis installés pour tous les comptes demandent" : " raccourci installé pour tous les comptes demande") + " une autorisation administrateur.";
             BuildSwatches();

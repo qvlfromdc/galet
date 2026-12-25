@@ -32,7 +32,7 @@ namespace Galet
         const string ThisPC = "{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
         const string UserClsid = @"Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\";
 
-        static string Folder { get { string f = Path.Combine(GaletConfig.Folder, "icones-bureau"); Directory.CreateDirectory(f); return f; } }
+        static string Folder { get { string f = Path.Combine(TestDir != null ? TestDir + "-reglages" : GaletConfig.Folder, "icones-bureau"); Directory.CreateDirectory(f); return f; } }
         static string BackupFile { get { return Path.Combine(Folder, "sauvegarde.json"); } }
 
         /// <summary>Icône d'origine de chaque élément modifié : clé = chemin (ou CLSID|valeur), valeur = emplacement d'origine.</summary>
@@ -41,8 +41,10 @@ namespace Galet
         static DispatcherTimer debounce;
         static string appliedKey;
 
+        internal static string TestDir;   // essais automatiques : un faux bureau, rien d'autre de touché
         static IEnumerable<string> DesktopFolders()
         {
+            if (TestDir != null) { yield return TestDir; yield break; }
             yield return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             yield return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
         }
@@ -69,20 +71,90 @@ namespace Galet
 
         static void Watch(bool on)
         {
+            if (debounce != null) { debounce.Stop(); debounce = null; }
             if (watchers != null) { foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); } watchers = null; }
             if (!on) return;
             var disp = Dispatcher.CurrentDispatcher;
-            debounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            debounce.Tick += delegate { debounce.Stop(); try { ApplyAll(); } catch (Exception ex) { Log.Write("Nouvelle icône du bureau : " + ex.Message); } };
+            // Le minuteur garde son propre nom : l'ancien, remplacé en pleine attente, ne s'arrêtait plus jamais (mémoire sans fin).
+            var wait = debounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            wait.Tick += delegate { if (wait == debounce && Renaming()) return; wait.Stop(); if (wait != debounce) return; try { ApplyAll(); } catch (Exception ex) { Log.Write("Nouvelle icône du bureau : " + ex.Message); } };
             watchers = DesktopFolders().Where(Directory.Exists).Select(f =>
             {
                 var w = new FileSystemWatcher(f) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
-                FileSystemEventHandler h = (s, e) => disp.BeginInvoke(new Action(delegate { debounce.Stop(); debounce.Start(); }));
+                FileSystemEventHandler h = (s, e) => disp.BeginInvoke(new Action(delegate { if (wait != debounce) return; wait.Stop(); wait.Start(); }));
                 w.Created += h;
                 w.Renamed += (s, e) => h(s, e);
                 w.EnableRaisingEvents = true;
                 return w;
             }).ToArray();
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public Native.RECT rcCaret; }
+        [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+
+        /// <summary>Quelqu'un est en train de taper le nom d'un fichier ou d'un dossier : rafraîchir le bureau maintenant effacerait sa saisie.</summary>
+        static bool Renaming()
+        {
+            var g = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+            if (!GetGUIThreadInfo(0, ref g) || g.hwndFocus == IntPtr.Zero) return false;
+            return WindowTracker.ClassOf(g.hwndFocus) == "Edit" && WindowTracker.ClassOf(Native.GetParent(g.hwndFocus)) == "SysListView32";
+        }
+
+        // ================================================================== Icône d'origine
+
+        static bool Generated(string location)
+        {
+            return location != null && location.IndexOf(@"\icones-bureau\", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static string PictureOf(string id) { return Path.Combine(Folder, "orig-" + Hash(id) + ".png"); }
+
+        /// <summary>
+        /// Note l'état d'origine d'un élément, une seule fois. S'il porte déjà une icône fabriquée par Galet (raccourci renommé,
+        /// copié, déplacé), on reprend l'origine de l'élément d'avant : sinon l'icône stylisée passerait pour la vraie.
+        /// </summary>
+        static void Remember(string id, string current, string value, string empty)
+        {
+            if (backup.ContainsKey(id)) return;
+            if (!Generated(current)) { backup[id] = value; return; }
+            string before, old = null;
+            string name = Path.GetFileName(current.Split(',')[0]);
+            if (backup.TryGetValue("ico:" + name, out before) && backup.TryGetValue(before, out old))
+            {
+                try { if (File.Exists(PictureOf(before)) && !File.Exists(PictureOf(id))) File.Copy(PictureOf(before), PictureOf(id)); } catch { }
+                if (!File.Exists(before) && !Directory.Exists(before)) backup.Remove(before);
+            }
+            backup[id] = old ?? empty;
+        }
+
+        /// <summary>Image d'origine d'un raccourci dont l'icône vient de lui-même (appli du Store…) : gardée avant de le modifier,
+        /// car ensuite Windows ne montre plus que la version stylisée.</summary>
+        static BitmapSource Own(string id, string file, string current)
+        {
+            string saved = PictureOf(id);
+            if (File.Exists(saved))
+            {
+                try
+                {
+                    var bi = new BitmapImage();
+                    bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache; bi.UriSource = new Uri(saved); bi.EndInit(); bi.Freeze();
+                    return bi;
+                }
+                catch { }
+            }
+            if (Generated(current)) return null;
+            IconHelper.Forget(file);
+            var src = IconHelper.FromPath(file) as BitmapSource;
+            if (src != null)
+                try
+                {
+                    var enc = new PngBitmapEncoder();
+                    enc.Frames.Add(BitmapFrame.Create(src));
+                    using (var fs = File.Create(saved)) enc.Save(fs);
+                }
+                catch (Exception ex) { Log.Write("Icône d'origine : " + ex.Message); }
+            return src;
         }
 
         // ================================================================== Application du style
@@ -109,10 +181,11 @@ namespace Galet
                     Count(TryApply(() => ApplyFolder(d, style, accent)), ref done, ref denied);
                 }
             }
-            Count(TryApply(() => ApplySystem(RecycleBin, new[] { "", "empty", "full" }, style, accent)), ref done, ref denied);
-            Count(TryApply(() => ApplySystem(ThisPC, new[] { "" }, style, accent)), ref done, ref denied);
+            if (TestDir == null) Count(TryApply(() => ApplySystem(RecycleBin, new[] { "", "empty", "full" }, style, accent)), ref done, ref denied);
+            if (TestDir == null) Count(TryApply(() => ApplySystem(ThisPC, new[] { "" }, style, accent)), ref done, ref denied);
 
             DeniedCount = denied;
+            ProposeCommon();
             // Rien de modifié : on ne réveille pas Explorer (sinon son rafraîchissement relance la surveillance, en boucle).
             if (changes == 0) return;
             SaveBackup();
@@ -124,6 +197,25 @@ namespace Galet
         /// <summary>Nombre de raccourcis du bureau commun qu'on n'a pas pu modifier (droits administrateur).</summary>
         public static int DeniedCount { get; private set; }
         static int changes;
+
+        /// <summary>Des raccourcis gardent leurs couleurs parce que Windows les protège : on le dit une seule fois, avec le bouton pour régler ça.</summary>
+        static void ProposeCommon()
+        {
+            string flag = Path.Combine(GaletConfig.Folder, "raccourcis-communs.txt");
+            if (DeniedCount == 0 || PublicDesktop.CanWrite || PublicDesktop.Count == 0 || File.Exists(flag) || FullscreenWatch.Monitor != IntPtr.Zero) return;
+            try { File.WriteAllText(flag, "Question posée."); } catch { return; }
+            int n = PublicDesktop.Count;
+            Bubbles.Ask("Des icônes gardent leur couleur", (n > 1 ? n + " raccourcis sont protégés" : "1 raccourci est protégé") + " par Windows. Autorise Galet à les assortir : Windows te demandera de confirmer.", null, 40,
+                new KeyValuePair<string, Action>("Autoriser", delegate
+                {
+                    var ui = Dispatcher.CurrentDispatcher;
+                    new System.Threading.Thread(delegate ()
+                    {
+                        if (PublicDesktop.Allow()) ui.BeginInvoke(new Action(Sync));
+                    }) { IsBackground = true }.Start();
+                }),
+                new KeyValuePair<string, Action>("Laisser", null));
+        }
 
         static int TryApply(Action a)
         {
@@ -146,9 +238,9 @@ namespace Galet
             dynamic lnk = shell.CreateShortcut(file);
             string current = lnk.IconLocation;
             string target = lnk.TargetPath;
-            if (!backup.ContainsKey(file)) backup[file] = current ?? "";
+            Remember(file, current, current ?? "", "");
             string original = backup[file];
-            var src = Load(original, string.IsNullOrEmpty(target) ? file : target);
+            var src = Load(original, target) ?? Own(file, file, current);
             string ico = MakeIco(file, src, style, accent);
             if (ico == null) return;
             string wanted = ico + ",0";
@@ -165,10 +257,10 @@ namespace Galet
         {
             var lines = File.ReadAllLines(file).ToList();
             string iconFile = IniGet(lines, "IconFile"), iconIndex = IniGet(lines, "IconIndex");
-            if (!backup.ContainsKey(file)) backup[file] = (iconFile ?? "") + "|" + (iconIndex ?? "");
+            Remember(file, iconFile, (iconFile ?? "") + "|" + (iconIndex ?? ""), "|");
             var orig = backup[file].Split('|');
             string origLoc = orig[0].Length > 0 ? orig[0] + "," + (orig.Length > 1 && orig[1].Length > 0 ? orig[1] : "0") : "";
-            var src = Load(origLoc, file);
+            var src = Load(origLoc, null) ?? Own(file, file, iconFile);
             string ico = MakeIco(file, src, style, accent);
             if (ico == null) return;
             if (string.Equals(iconFile, ico, StringComparison.OrdinalIgnoreCase)) return;
@@ -184,8 +276,9 @@ namespace Galet
             string ini = Path.Combine(dir, "desktop.ini");
             bool exists = File.Exists(ini);
             string content = exists ? File.ReadAllText(ini) : null;
-            if (!backup.ContainsKey(dir))
-                backup[dir] = (exists ? "1" : "0") + "|" + ((int)File.GetAttributes(dir)) + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(content ?? ""));
+            string now = exists ? IniGet(content.Replace("\r", "").Split('\n').ToList(), "IconResource") : null;
+            Remember(dir, now, (exists ? "1" : "0") + "|" + ((int)File.GetAttributes(dir)) + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(content ?? "")),
+                "0|" + ((int)(File.GetAttributes(dir) & ~FileAttributes.ReadOnly)) + "|");
 
             var parts = backup[dir].Split('|');
             string origIni = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2]));
@@ -215,7 +308,7 @@ namespace Galet
                 {
                     string bkey = clsid + "|" + v;
                     object cur = user.GetValue(v);
-                    if (!backup.ContainsKey(bkey)) backup[bkey] = cur == null ? "\u0000absent" : cur.ToString();
+                    if (!backup.ContainsKey(bkey)) backup[bkey] = cur == null || Generated(cur as string) ? "\u0000absent" : cur.ToString();
                     string orig = backup[bkey] == "\u0000absent" ? (machine == null ? null : machine.GetValue(v) as string) : backup[bkey];
                     if (orig == null) continue;
                     var src = Load(Environment.ExpandEnvironmentVariables(orig), null);
@@ -242,6 +335,7 @@ namespace Galet
                 try
                 {
                     string k = kv.Key;
+                    if (k.StartsWith("ico:")) continue; // simple note : quelle icône vient de quel élément
                     if (k.StartsWith("{"))
                     {
                         var p = k.Split('|');
@@ -301,7 +395,7 @@ namespace Galet
             backup = remaining;
             SaveBackup();
             Refresh();
-            if (remaining.Count == 0) CleanOldIcons(true);
+            if (remaining.Count == 0) { CleanOldIcons(true); try { foreach (var f in Directory.GetFiles(Folder, "orig-*.png")) File.Delete(f); } catch { } }
             Log.Write("Icônes du bureau d'origine restaurées" + (remaining.Count > 0 ? " (" + remaining.Count + " en attente)" : "") + ".");
         }
 
@@ -362,18 +456,18 @@ namespace Galet
         static string MakeIco(string id, BitmapSource src, string style, Color accent)
         {
             if (src == null) return null;
-            var styled = IconStyle.Apply(src, style, accent) as BitmapSource;
-            if (styled == null) return null;
-            string name = Hash("v2|" + id + "|" + style + "|" + accent) + ".ico";
+            string name = Hash("v3|" + id + "|" + style + "|" + accent) + ".ico";
             string path = Path.Combine(Folder, name);
+            backup["ico:" + name] = id;
             if (File.Exists(path)) return path;
+            var styled = IconStyle.Convert(src, style, accent); // écrite sur le disque : inutile de la garder en mémoire
 
             // PNG seulement pour 256 px ; Explorer veut des images BMP classiques pour les petites tailles.
             var sizes = new[] { 256, 48, 32, 24, 16 };
             var pngs = sizes.Select(s => s >= 256 ? Png(styled, s) : Dib(styled, s)).ToList();
             string tmp = path + ".tmp";
             WriteIco(tmp, sizes, pngs);
-            File.Move(tmp, path);
+            if (File.Exists(path)) File.Delete(tmp); else File.Move(tmp, path);
             return path;
         }
 
@@ -477,6 +571,7 @@ namespace Galet
 
         static void Refresh()
         {
+            if (TestDir != null) return;
             foreach (var dir in DesktopFolders().Where(Directory.Exists))
                 foreach (var f in Directory.GetFileSystemEntries(dir))
                     SHChangeNotify(0x00002000 /*SHCNE_UPDATEITEM*/, 0x0005 /*SHCNF_PATHW*/, f, IntPtr.Zero);
@@ -520,6 +615,7 @@ namespace Galet
 
         static void SaveBackup()
         {
+            foreach (var k in backup.Keys.Where(k => k.StartsWith("ico:") && !File.Exists(Path.Combine(Folder, k.Substring(4)))).ToList()) backup.Remove(k);
             try { File.WriteAllText(BackupFile, Json.Pretty(new JavaScriptSerializer().Serialize(backup)), new UTF8Encoding(false)); }
             catch (Exception ex) { Log.Write("Sauvegarde des icônes : " + ex.Message); }
         }
@@ -553,7 +649,7 @@ namespace Galet
             lines.RemoveAll(l => { int eq = l.IndexOf('='); return eq > 0 && l.Substring(0, eq).Trim().Equals(key, StringComparison.OrdinalIgnoreCase); });
         }
 
-        static bool IsDark()
+        internal static bool IsDark()
         {
             string t = (Shell.Cfg.Theme ?? "auto").ToLowerInvariant();
             if (t == "dark") return true;

@@ -128,13 +128,15 @@ namespace Galet
             return Page("Dock", "Dock",
                 Slide("DockSizeSlider", "DockSizeValue", "Taille", "0.6", "1.5") +
                 Toggle("TglZoom", "Agrandir au survol") +
+                Toggle("TglRunning", "Afficher les applis ouvertes") +
                 "<Border Style='{StaticResource Row}' Padding='0,15,0,13'><StackPanel><Grid><TextBlock Text='Couleur' Style='{StaticResource RowTitle}'/><TextBlock x:Name='AccentName' Style='{StaticResource Value}' HorizontalAlignment='Right'/></Grid><UniformGrid x:Name='AccentSwatches' Columns='7' Margin='-8,9,-8,-1'/></StackPanel></Border>" +
                 WideChoice("Icônes", null, "iconstyle", "IconDefault:default:Origine", "IconDark:dark:Sombre", "IconTinted:tinted:Teinté", "IconClear:clear:Verre", "IconMono:mono:Mono") +
                 "<StackPanel x:Name='PublicIconsRow'>" + Row(Texts("Raccourcis communs", "", "PublicIconsNote"), Button("BtnPublicIcons", "Autoriser")) + "</StackPanel>" +
                 Toggle("TglDockMedia", "Musique") +
                 Toggle("TglDockClaude", "Limite Claude", "Donnée par Claude Code. Abonnement payant requis.") +
                 Toggle("TglTrash", "Corbeille") +
-                Row(Texts("Applis", "Glisse une icône du dock pour la déplacer, clic droit pour la retirer."), Button("BtnAddApp", "Ajouter")));
+                Row(Texts("Applis", "Glisse une icône du dock pour la déplacer, clic droit pour la retirer."), Button("BtnAddApp", "Ajouter")) +
+                Row(Texts("Dossier dans le dock", "Glisse ensuite des applis dessus."), Button("BtnNewDockFolder", "Créer")));
         }
 
         static string Desktop()
@@ -158,6 +160,7 @@ namespace Galet
                 "<Grid HorizontalAlignment='Right'>" + Button("BtnStart", "Démarrer", "PrimaryBtn") + Button("BtnRestart", "Redémarrer") + "</Grid></Grid></Border>" +
                 WideChoice("Apparence", null, "theme", "ThemeAuto:auto:Auto", "ThemeLight:light:Clair", "ThemeDark:dark:Sombre", "ThemeWall:wall:Fond") +
                 Toggle("TglStartup", "Ouvrir avec Windows") +
+                Toggle("TglUpdate", "Mises à jour automatiques", "Galet télécharge les nouvelles versions et te propose de relancer.") +
                 Toggle("TglClipboard", "Copier-coller", "Win + V ouvre tes derniers textes et images copiés.") +
                 Toggle("TglMuteWin", "Couper les notifs Windows", "Les bulles de Galet les remplacent.") +
                 Row(Texts("Sauvegardes", "", "BackupInfo"), Button("BtnRestoreBackup", "Choisir")) +
@@ -167,7 +170,7 @@ namespace Galet
         /// <summary>Réglages retirés de l'interface (l'appli choisit toute seule) : gardés hors de l'écran, leur logique est intacte.</summary>
         static string Retired()
         {
-            return "<StackPanel Visibility='Collapsed'><TextBlock x:Name='IntroNote'/><CheckBox x:Name='TglUpdate'/><Button x:Name='BtnIntroImage'/>" +
+            return "<StackPanel Visibility='Collapsed'><TextBlock x:Name='IntroNote'/><Button x:Name='BtnIntroImage'/>" +
                 string.Concat(new[] { "TglTaskbar", "TglSounds", "TglIntro" }.Select(n => "<CheckBox x:Name='" + n + "'/>")) + "</StackPanel>";
         }
 

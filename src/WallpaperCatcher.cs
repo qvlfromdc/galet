@@ -44,10 +44,52 @@ namespace Galet
             string folder = DownloadFolder();
             if (folder == null || !Directory.Exists(folder)) return;
             // Le navigateur écrit un fichier provisoire puis le renomme : c'est ce dernier nom qui nous intéresse.
-            watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName };
+            Watch(folder);
+            CatchUp(folder);
+        }
+
+        static void Watch(string folder)
+        {
+            // Sous-dossiers compris : certains navigateurs rangent les vidéos à part.
+            watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true, InternalBufferSize = 65536, NotifyFilter = NotifyFilters.FileName };
             watcher.Created += (s, e) => Arrived(e.FullPath);
             watcher.Renamed += (s, e) => Arrived(e.FullPath);
+            watcher.Error += (s, e) => ui.BeginInvoke(new Action(delegate // trop de fichiers d'un coup : la surveillance repart
+            {
+                Stop();
+                try { Watch(folder); } catch (Exception ex) { Log.Write("Surveillance des téléchargements : " + ex.Message); }
+            }));
             watcher.EnableRaisingEvents = true;
+        }
+
+        static string SeenFile { get { return Path.Combine(GaletConfig.Folder, "telechargements-vus.txt"); } }
+        static void Seen() { try { File.WriteAllText(SeenFile, DateTime.UtcNow.Ticks.ToString()); } catch { } }
+
+        /// <summary>Fond téléchargé pendant que Galet était fermé (ou juste avant de l'installer) : on propose le plus récent.</summary>
+        static void CatchUp(string folder)
+        {
+            long ticks = 0;
+            try { long.TryParse(File.ReadAllText(SeenFile), out ticks); } catch { }
+            var since = ticks > 0 ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.UtcNow.AddDays(-2);
+            Seen();
+            var t = new Thread(delegate ()
+            {
+                try
+                {
+                    Thread.Sleep(8000); // le dock s'affiche d'abord
+                    string file = Missed(folder, since, Shell.Cfg.Library);
+                    if (file != null) Arrived(file);
+                }
+                catch (Exception ex) { Log.Write("Fonds téléchargés : " + ex.Message); }
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        internal static string Missed(string folder, DateTime since, List<string> library)
+        {
+            return new DirectoryInfo(folder).GetFiles()
+                .Where(f => f.CreationTimeUtc > since && LiveWallpaper.IsSupported(f.FullName) && !library.Contains(f.FullName, StringComparer.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.CreationTimeUtc).Take(40).Select(f => f.FullName).FirstOrDefault(FromSite);
         }
 
         public static void Stop()
@@ -79,6 +121,7 @@ namespace Galet
         static void Examine(string file)
         {
             if (!Complete(file) || !FromSite(file)) return;
+            Seen();
             string name = Path.GetFileNameWithoutExtension(file);
             ImageSource picture = null;
             if (ScenePackage.IsSceneFile(file))
@@ -120,7 +163,7 @@ namespace Galet
             return false;
         }
 
-        static bool FromSite(string file)
+        internal static bool FromSite(string file)
         {
             // L'étiquette peut être posée juste après le fichier : on regarde plusieurs fois.
             for (int i = 0; i < 12; i++)
@@ -128,11 +171,18 @@ namespace Galet
                 using (var h = CreateFile(file + ":Zone.Identifier", 0x80000000 /*GENERIC_READ*/, 7, IntPtr.Zero, 3 /*OPEN_EXISTING*/, 0, IntPtr.Zero))
                     if (!h.IsInvalid)
                         using (var r = new StreamReader(new FileStream(h, FileAccess.Read), Encoding.UTF8))
-                            return IsSite(r.ReadToEnd());
+                        {
+                            string mark = r.ReadToEnd();
+                            // Navigation privée : l'adresse est cachée, il reste le nom que donne le site.
+                            return IsSite(mark) || mark.IndexOf("://", StringComparison.Ordinal) < 0 && SiteName.IsMatch(Path.GetFileName(file));
+                        }
                 Thread.Sleep(250);
             }
-            return false;
+            return SiteName.IsMatch(Path.GetFileName(file));
         }
+
+        static readonly System.Text.RegularExpressions.Regex SiteName = new System.Text.RegularExpressions.Regex(
+            @"(live|animated)-?wallpaper|^1[67]\d{8}(-.*)?( \(\d+\))?\.(mp4|zip)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         static bool IsSite(string mark)
         {
@@ -172,7 +222,7 @@ namespace Galet
         {
             if (Shell.Cfg == null || !File.Exists(file)) return;
             Log.Write("Fond téléchargé : question posée.");
-            Bubbles.Ask("Mettre ce fond ?", name, picture, 25,
+            Bubbles.Ask("Mettre ce fond d'écran ?", name, picture, 60,
                 new KeyValuePair<string, Action>("Appliquer", delegate { if (Keep(file)) Shell.SetWallpaper(file); }),
                 new KeyValuePair<string, Action>("Garder", delegate { Keep(file); }),
                 new KeyValuePair<string, Action>("Non", null));

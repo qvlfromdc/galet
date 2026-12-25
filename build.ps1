@@ -56,6 +56,6 @@ $embed = @("/resource:$out\GaletDock.exe,GaletDock.exe", "/resource:$here\ressou
            "/resource:$here\ressources\webview2\WebView2Loader.dll,WebView2Loader.dll")
 $embed += Get-ChildItem "$here\ressources\fonds\*" -ErrorAction SilentlyContinue | ForEach-Object { "/resource:$($_.FullName),fonds/$($_.Name)" }
 & "$fw\csc.exe" @common @embed "/out:$out\Galet.exe" ($base | ForEach-Object { "/reference:$_" }) `
-  "$here\src\Native.cs" "$here\src\Services.cs" "$here\src\IconStyle.cs" "$here\src\LogoFrames.cs" "$here\src\WallTones.cs" "$here\src\ScenePackage.cs" "$here\src\UiSound.cs" "$here\src\Fluid.cs" "$here\src\WallCrop.cs" "$here\src\ClaudeLien.cs" (Get-ChildItem "$here\launcher\*.cs" | ForEach-Object FullName)
+  "$here\src\Native.cs" "$here\src\Services.cs" "$here\src\IconStyle.cs" "$here\src\LogoFrames.cs" "$here\src\WallTones.cs" "$here\src\ScenePackage.cs" "$here\src\UiSound.cs" "$here\src\Fluid.cs" "$here\src\WallCrop.cs" "$here\src\ClaudeLien.cs" "$here\src\OldClient.cs" (Get-ChildItem "$here\launcher\*.cs" | ForEach-Object FullName)
 if ($LASTEXITCODE -ne 0) { throw "Echec de la compilation de Galet.exe" }
 Write-Host "OK -> $out\Galet.exe"

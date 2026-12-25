@@ -62,6 +62,7 @@ namespace Galet
 
             try { Payload.Install(asm.Location, Path.Combine(dir, "fonds")); }
             catch (Exception ex) { Log.Write("Fonds reçus : " + ex.Message); }
+            if (TestDir == null) { OldClient.Retire(); OldClient.Import(dir); } // l'ancienne appli laisse sa place
 
             // Moteur d'Edge pour les fonds « web » : deux DLL de Microsoft posées à côté du dock.
             foreach (var dll in new[] { "Microsoft.Web.WebView2.Core.dll", "WebView2Loader.dll" })

@@ -44,6 +44,7 @@ namespace Galet
                     return 0;
                 }
                 if (quit) return 0;
+                OldClient.Retire(); // deux docks ne tournent jamais ensemble
                 if (Updater.InstallPending()) return 0; // la nouvelle version s'installe et relance le dock
 
                 var quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);

@@ -1,3 +1,7 @@
+# 202612250210 | 25 décembre 2026
+Tes fonds de QvL Client : Galet les reprend tout seul, avec tes dossiers du bureau.
+Un seul dock : Galet ferme QvL Client et l'empêche de revenir au démarrage de Windows.
+Fonds DesktopHut : Télécharge un fond et Galet te propose de le mettre, même s'il était fermé à ce moment-là.
 # 202612250100 | 25 décembre 2026
 Mises à jour automatiques : Galet télécharge les nouvelles versions tout seul et te propose de relancer.
 Beaucoup moins de mémoire : Une fuite faisait gonfler Galet au fil des heures. Elle est réglée.

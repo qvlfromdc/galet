@@ -71,6 +71,8 @@ namespace Galet
         public List<PinnedApp> Pinned { get; set; }
         public bool HideWindowsTaskbar { get; set; }
         public bool ShowRunningApps { get; set; }
+        /// <summary>Miniatures des fenêtres ouvertes au survol d'une appli du dock.</summary>
+        public bool WindowPreviews { get; set; }
         /// <summary>"auto", "light" ou "dark".</summary>
         public string Theme { get; set; }
         /// <summary>Le client prend les couleurs du fond d'écran en cours (le dock, lui, reste en sombre).</summary>
@@ -231,7 +233,7 @@ namespace Galet
             ShowBadges = true;
             IconStyle = "default";
             HideWindowsTaskbar = true;
-            ShowRunningApps = true;
+            ShowRunningApps = WindowPreviews = true;
             Theme = "auto";
             Magnification = 0.38;
             SoundPack = "bulle"; SoundVolume = 0.5; LaunchAnim = "rebond"; ZoomRange = 2.6;

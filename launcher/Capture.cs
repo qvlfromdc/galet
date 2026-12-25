@@ -118,6 +118,9 @@ namespace Galet
             int before = cfg.Pinned.Count;
             Press(El<Button>("BtnNewDockFolder")); Press(El<Button>("BtnNewDockFolder"));
             check("dossiers créés dans le dock", cfg.Pinned.Count == before + 2 && cfg.Pinned.Last().IsFolder() && cfg.Pinned.Last().Name != cfg.Pinned[before].Name);
+            bool pv = cfg.WindowPreviews;
+            Press(El<CheckBox>("TglPreviews")); check("aperçus coupés", cfg.WindowPreviews != pv);
+            Press(El<CheckBox>("TglPreviews")); check("aperçus remis", cfg.WindowPreviews == pv);
             bool run = cfg.ShowRunningApps;
             Press(El<CheckBox>("TglRunning")); check("applis ouvertes masquées", cfg.ShowRunningApps != run);
             Press(El<CheckBox>("TglRunning")); check("applis ouvertes rétablies", cfg.ShowRunningApps == run);

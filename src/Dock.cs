@@ -117,7 +117,7 @@ namespace Galet
             bool hide = fullscreenMonitor != IntPtr.Zero && fullscreenMonitor == FullscreenWatch.MonitorOf(targetMonitor);
             if (hide == fullscreenHidden) return;
             fullscreenHidden = hide;
-            if (hide) overlay.Visibility = Visibility.Hidden;
+            if (hide) { ClosePreview(); overlay.Visibility = Visibility.Hidden; }
             else
             {
                 overlay.Visibility = Visibility.Visible;
@@ -238,6 +238,8 @@ namespace Galet
                 CloseNotifs();
                 CloseClipboard();
                 CloseFolder();
+                if (previewTimer != null) previewTimer.Stop();
+                ClosePreview();
                 if (rendering) { CompositionTarget.Rendering -= OnFrame; rendering = false; }
                 UnregisterAppBar();
                 if (overlay != null) overlay.Close();
@@ -1290,7 +1292,7 @@ namespace Galet
             // Info-bulle au-dessus de l'icône survolée
             hovered = mouseInside && !dragging ? HitTest(mouseX) : null;
             LiveIcon.Hover(hovered == null ? null : hovered.Live, ref liveIcon);
-            if (hovered != null && hovered.Kind == ItemKind.App)
+            if (hovered != null && hovered.Kind == ItemKind.App && !PreviewOpen)
             {
                 tooltipText.Text = hovered.Windows.Count > 1 ? hovered.Name + "  ·  " + hovered.Windows.Count + " fenêtres" : hovered.Name;
                 if (hovered.RingValue >= 0) tooltipText.Text += "  ·  " + Math.Round(hovered.RingValue * 100) + " %";
@@ -1337,6 +1339,7 @@ namespace Galet
                 dragItem.Visual.Opacity = 0.92;
             }
             if (dragging) ReorderWhileDragging();
+            WatchPreview();
             StartAnimating();
         }
 
@@ -1348,6 +1351,7 @@ namespace Galet
             if (p.Y < panelTop - 28) return;
             var it = HitTest(p.X);
             if (it == null || it.Kind != ItemKind.App) return;
+            BlockPreview();
             dragCandidate = it;
             dragStart = p;
             overlay.CaptureMouse();
@@ -1638,6 +1642,7 @@ namespace Galet
             var it = HitTest(p.X);
             if (it == null && (p.X < SideMargin || p.X > SideMargin + panelW || p.Y < panelTop)) return;
 
+            BlockPreview();
             var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
             if (it == null) FillGaletMenu(menu);
             else if (it.Kind == ItemKind.App && it.Pinned != null && it.Pinned.IsFolder()) FillFolderMenu(menu, it);

@@ -129,6 +129,7 @@ namespace Galet
                 Slide("DockSizeSlider", "DockSizeValue", "Taille", "0.6", "1.5") +
                 Toggle("TglZoom", "Agrandir au survol") +
                 Toggle("TglRunning", "Afficher les applis ouvertes") +
+                Toggle("TglPreviews", "Aperçu des fenêtres") +
                 "<Border Style='{StaticResource Row}' Padding='0,15,0,13'><StackPanel><Grid><TextBlock Text='Couleur' Style='{StaticResource RowTitle}'/><TextBlock x:Name='AccentName' Style='{StaticResource Value}' HorizontalAlignment='Right'/></Grid><UniformGrid x:Name='AccentSwatches' Columns='7' Margin='-8,9,-8,-1'/></StackPanel></Border>" +
                 WideChoice("Icônes", null, "iconstyle", "IconDefault:default:Origine", "IconDark:dark:Sombre", "IconTinted:tinted:Teinté", "IconClear:clear:Verre", "IconMono:mono:Mono") +
                 "<StackPanel x:Name='PublicIconsRow'>" + Row(Texts("Raccourcis communs", "", "PublicIconsNote"), Button("BtnPublicIcons", "Autoriser")) + "</StackPanel>" +

@@ -419,6 +419,7 @@ namespace Galet
                 cb.Click += delegate { set(cb.IsChecked == true); Save(); };
             };
             toggle("TglRunning", v => cfg.ShowRunningApps = v);
+            toggle("TglPreviews", v => cfg.WindowPreviews = v);
             El<Button>("BtnNewDockFolder").Click += delegate { AddDockFolder(); };
             toggle("TglDockMedia", v => cfg.DockMedia = v);
             toggle("TglDockClaude", v => { if (!v) ClaudeLien.Disconnect(); cfg.DockClaude = v && ConnectClaude(); });
@@ -562,6 +563,7 @@ namespace Galet
                 El<CheckBox>("TglDockMedia").IsChecked = cfg.DockMedia;
                 El<CheckBox>("TglDockClaude").IsChecked = cfg.DockClaude;
                 El<CheckBox>("TglRunning").IsChecked = cfg.ShowRunningApps;
+                El<CheckBox>("TglPreviews").IsChecked = cfg.WindowPreviews;
                 El<CheckBox>("TglTrash").IsChecked = cfg.DockTrash;
                 RefreshCursors();
                 El<CheckBox>("TglClipboard").IsChecked = cfg.ClipboardHistory;

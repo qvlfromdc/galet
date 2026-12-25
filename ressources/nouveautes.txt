@@ -1,3 +1,6 @@
+# 202612250222 | 25 décembre 2026
+Aperçu des fenêtres : Passe la souris sur une appli du dock pour voir ses fenêtres en direct. Un clic ouvre la bonne.
+Dossiers du bureau assortis : Ils prennent la couleur choisie, même avec les dernières mises à jour de Windows.
 # 202612250210 | 25 décembre 2026
 Tes fonds de QvL Client : Galet les reprend tout seul, avec tes dossiers du bureau.
 Un seul dock : Galet ferme QvL Client et l'empêche de revenir au démarrage de Windows.

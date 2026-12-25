@@ -275,6 +275,8 @@ namespace Galet
         {
             string ini = Path.Combine(dir, "desktop.ini");
             bool exists = File.Exists(ini);
+            // Venu d'un téléchargement : Windows (juin 2026) ignore ce fichier, et notre icône avec. Le nôtre le remplace.
+            if (exists && Marked(ini)) { File.SetAttributes(ini, FileAttributes.Normal); File.Delete(ini); exists = false; }
             string content = exists ? File.ReadAllText(ini) : null;
             string now = exists ? IniGet(content.Replace("\r", "").Split('\n').ToList(), "IconResource") : null;
             Remember(dir, now, (exists ? "1" : "0") + "|" + ((int)File.GetAttributes(dir)) + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(content ?? "")),
@@ -296,6 +298,7 @@ namespace Galet
             File.WriteAllText(ini, string.Join("\r\n", lines.Where(l => l != null)) + "\r\n", Encoding.Unicode);
             File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
             File.SetAttributes(dir, File.GetAttributes(dir) | FileAttributes.ReadOnly); // nécessaire pour que Windows lise desktop.ini
+            Announce(dir, ico);
         }
 
         // ---- Corbeille, Ce PC (registre de ton compte uniquement)
@@ -445,6 +448,32 @@ namespace Galet
         struct SHSTOCKICONINFO { public uint cbSize; public IntPtr hIcon; public int iSysImageIndex; public int iIcon; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szPath; }
         [DllImport("shell32.dll")] static extern int SHGetStockIconInfo(int siid, uint flags, ref SHSTOCKICONINFO info);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern uint GetFileAttributes(string name);
+        static bool Marked(string file) { return GetFileAttributes(file + ":Zone.Identifier") != 0xFFFFFFFF; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct SHFOLDERCUSTOMSETTINGS
+        {
+            public uint dwSize, dwMask; public IntPtr pvid; public string pszWebViewTemplate; public uint cchWebViewTemplate; public string pszWebViewTemplateVersion;
+            public string pszInfoTip; public uint cchInfoTip; public IntPtr pclsid; public uint dwFlags; public string pszIconFile; public uint cchIconFile; public int iIconIndex;
+            public string pszLogo; public uint cchLogo;
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetSetFolderCustomSettings(ref SHFOLDERCUSTOMSETTINGS s, string path, uint readWrite);
+
+        /// <summary>Passe aussi par la voie officielle : l'Explorateur relit le dossier au lieu de garder l'icône jaune en mémoire.</summary>
+        static void Announce(string dir, string ico)
+        {
+            try
+            {
+                var s = new SHFOLDERCUSTOMSETTINGS { dwMask = 0x10 /*FCSM_ICONFILE*/, pszIconFile = ico, iIconIndex = 0 };
+                s.dwSize = (uint)Marshal.SizeOf(typeof(SHFOLDERCUSTOMSETTINGS));
+                int hr = SHGetSetFolderCustomSettings(ref s, dir, 0x2 /*FCS_FORCEWRITE*/);
+                if (hr != 0) Log.Write("Icône de dossier : réponse de Windows " + hr.ToString("x"));
+                SHChangeNotify(0x00001000 /*SHCNE_UPDATEDIR*/, 0x0005 /*PATHW*/, dir, IntPtr.Zero);
+            }
+            catch (Exception ex) { Log.Write("Icône de dossier : " + ex.Message); }
+        }
+
         static BitmapSource StockFolder()
         {
             var info = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf(typeof(SHSTOCKICONINFO)) };
@@ -456,7 +485,7 @@ namespace Galet
         static string MakeIco(string id, BitmapSource src, string style, Color accent)
         {
             if (src == null) return null;
-            string name = Hash("v3|" + id + "|" + style + "|" + accent) + ".ico";
+            string name = Hash("v4|" + id + "|" + style + "|" + accent) + ".ico";
             string path = Path.Combine(Folder, name);
             backup["ico:" + name] = id;
             if (File.Exists(path)) return path;

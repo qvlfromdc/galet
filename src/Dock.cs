@@ -1350,6 +1350,7 @@ namespace Galet
             var p = e.GetPosition(root);
             if (p.Y < panelTop - 28) return;
             var it = HitTest(p.X);
+            if (it != null && it.Kind == ItemKind.Trash) BlockPreview();
             if (it == null || it.Kind != ItemKind.App) return;
             BlockPreview();
             dragCandidate = it;

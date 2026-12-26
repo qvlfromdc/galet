@@ -304,9 +304,15 @@ namespace Galet
                 long now = p.GetPosition(ref g, out pos) == 0 ? pos.hVal : -1;
                 s.Stall = now == s.LastPos ? s.Stall + 1 : 0;
                 s.LastPos = now;
-                if (s.Stall >= 3)
+                if (s.Stall == 2)
                 {
-                    // Image figée depuis 6 s : on recrée le lecteur de cet écran.
+                    // Un simple rappel suffit souvent : pas besoin de recréer le lecteur (coupure visible).
+                    p.Pause(); p.Play();
+                    if (loopTimer != null) loopTimer.Interval = TimeSpan.FromMilliseconds(15);
+                }
+                if (s.Stall >= 4)
+                {
+                    // Image figée depuis 8 s : on recrée le lecteur de cet écran.
                     Log.Write("Fond vidéo figé : relance du lecteur.");
                     try { p.Shutdown(); } catch { }
                     Marshal.ReleaseComObject(p);

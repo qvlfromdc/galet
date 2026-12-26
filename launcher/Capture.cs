@@ -121,6 +121,18 @@ namespace Galet
             bool pv = cfg.WindowPreviews;
             Press(El<CheckBox>("TglPreviews")); check("aperçus coupés", cfg.WindowPreviews != pv);
             Press(El<CheckBox>("TglPreviews")); check("aperçus remis", cfg.WindowPreviews == pv);
+            var off = GaletConfig.Load(); check("sons, démarrage et Win + V automatiques", off.UiSounds && off.StartWithWindows && off.ClipboardHistory);
+            GoTo("Widgets"); Wait(400);
+            bool isl = cfg.Island;
+            Press(El<CheckBox>("TglIsland")); check("encoche coupée", cfg.Island != isl);
+            Press(El<CheckBox>("TglIsland")); check("encoche remise", cfg.Island == isl);
+            if (!cfg.Island) Press(El<CheckBox>("TglIsland"));
+            Press(El<ToggleButton>("IslandFold")); Wait(500); check("encoche : détails dépliés", El<Slider>("IslandSizeSlider").IsVisible);
+            El<Slider>("IslandSizeSlider").Value = 1.3; El<Slider>("IslandWidthSlider").Value = 1.2; El<RadioButton>("IslandPill").IsChecked = true; Wait(300);
+            check("encoche : taille, largeur, forme", cfg.IslandSize == 1.3 && cfg.IslandWidth == 1.2 && cfg.IslandShape == "pilule" && El<TextBlock>("IslandSizeValue").Text == "130 %");
+            Snap(folder, "geste-encoche");
+            Press(El<ToggleButton>("IslandFold")); Wait(500); check("encoche : détails repliés", !El<Slider>("IslandSizeSlider").IsVisible);
+            El<RadioButton>("IslandNotch").IsChecked = true; El<Slider>("IslandSizeSlider").Value = 1; El<Slider>("IslandWidthSlider").Value = 1; Wait(300);
             bool run = cfg.ShowRunningApps;
             Press(El<CheckBox>("TglRunning")); check("applis ouvertes masquées", cfg.ShowRunningApps != run);
             Press(El<CheckBox>("TglRunning")); check("applis ouvertes rétablies", cfg.ShowRunningApps == run);
@@ -132,6 +144,7 @@ namespace Galet
             Snap(folder, "geste-widgets");
             captureModal = true; Press(El<Button>("BtnCursor")); Wait(500); Snap(folder, "geste-curseur"); CloseModal(); captureModal = false; Wait(300);
             GoTo("Home"); Wait(400);
+            Press(El<Button>("BtnOptions")); SnapMenu(folder, "geste-menu-options");
             Press(El<Button>("BtnRestoreBackup")); SnapMenu(folder, "geste-menu-sauvegardes");
             // Deux fonds, deux couleurs : chacun doit retrouver la sienne.
             var two = cfg.Library.Where(p => File.Exists(p)).Take(3).ToList();

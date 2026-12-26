@@ -235,6 +235,15 @@ namespace Galet
             return n;
         }
 
+        /// <summary>Un cran de molette : volume général ±4 %.</summary>
+        public static void Nudge(int delta)
+        {
+            float v = MasterVolume;
+            if (v < 0) return;
+            if (MasterMuted && delta > 0) MasterMuted = false;
+            MasterVolume = (float)Math.Round((v + Math.Sign(delta) * 0.04) * 50) / 50f;
+        }
+
         /// <summary>Glyphe du haut-parleur selon le niveau.</summary>
         public static string Glyph(float level, bool muted)
         {
@@ -395,10 +404,7 @@ namespace Galet
         /// <summary>Molette sur l'heure ou le son : volume général ±4 %.</summary>
         void WheelVolume(int delta)
         {
-            float v = AudioMixer.MasterVolume;
-            if (v < 0) return;
-            if (AudioMixer.MasterMuted && delta > 0) AudioMixer.MasterMuted = false;
-            AudioMixer.MasterVolume = (float)Math.Round((v + Math.Sign(delta) * 0.04) * 50) / 50f;
+            AudioMixer.Nudge(delta);
             UpdateSpeaker();
         }
 

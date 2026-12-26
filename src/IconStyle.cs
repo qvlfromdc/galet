@@ -39,6 +39,15 @@ namespace Galet
             return done;
         }
 
+        /// <summary>L'icône déjà teintée si elle est en mémoire, sinon null.</summary>
+        public static ImageSource Cached(ImageSource src, string style, Color accent)
+        {
+            if (src == null || string.IsNullOrEmpty(style) || style == "default") return src;
+            ImageSource done;
+            var mine = cache.GetOrCreateValue(src);
+            lock (mine) return mine.TryGetValue(style + "|" + accent, out done) ? done : null;
+        }
+
         /// <summary>Le calcul lui-même, sans mémoire.</summary>
         public static BitmapSource Convert(BitmapSource bs, string style, Color accent)
         {

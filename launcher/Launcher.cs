@@ -305,7 +305,7 @@ namespace Galet
             El<TextBlock>("StatusTitle").Text = on ? "Dock en marche" : "Dock arrêté";
             El<Ellipse>("StatusDot").Fill = new SolidColorBrush(on ? Color.FromRgb(52, 170, 89) : Color.FromRgb(150, 150, 154));
             El<Button>("BtnStart").Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-            El<Button>("BtnRestart").Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            El<StackPanel>("StatusRow").Visibility = on ? Visibility.Collapsed : Visibility.Visible; // tout va bien : rien à montrer
         }
 
         // ================================================================== Pages
@@ -315,20 +315,7 @@ namespace Galet
             El<Button>("BtnStart").Click += delegate { StartGalet(); };
             El<Button>("BtnRestart").Click += delegate { RestartGalet(); };
 
-            El<CheckBox>("TglStartup").Click += delegate
-            {
-                bool on = El<CheckBox>("TglStartup").IsChecked == true;
-                Startup.Enabled = on;
-                cfg.StartWithWindows = on;
-                Save();
-            };
             El<CheckBox>("TglTaskbar").Click += delegate { cfg.HideWindowsTaskbar = El<CheckBox>("TglTaskbar").IsChecked == true; Save(); };
-            El<CheckBox>("TglSounds").Click += delegate
-            {
-                cfg.UiSounds = El<CheckBox>("TglSounds").IsChecked == true;
-                Sounds.Enabled = cfg.UiSounds;
-                Save();
-            };
             El<CheckBox>("TglIntro").Click += delegate { cfg.IntroAnimation = El<CheckBox>("TglIntro").IsChecked == true; Save(); };
             El<Button>("BtnIntroImage").Click += delegate
             {
@@ -420,15 +407,45 @@ namespace Galet
             };
             toggle("TglRunning", v => cfg.ShowRunningApps = v);
             toggle("TglPreviews", v => cfg.WindowPreviews = v);
+            toggle("TglIsland", v => { cfg.Island = v; FoldIsland(true); });
+            El<ToggleButton>("IslandFold").Click += delegate { FoldIsland(true); };
+            var islandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) }; // l'encoche suit le curseur presque en direct
+            islandTimer.Tick += delegate { islandTimer.Stop(); Save(); };
+            Action<string, string, Action<double>> slide = (name, label, set) =>
+            {
+                var s = El<Slider>(name);
+                s.ValueChanged += delegate
+                {
+                    El<TextBlock>(label).Text = Math.Round(s.Value * 100) + " %";
+                    if (loading) return;
+                    set(Math.Round(s.Value, 2));
+                    if (!islandTimer.IsEnabled) islandTimer.Start();
+                };
+            };
+            slide("IslandSizeSlider", "IslandSizeValue", v => cfg.IslandSize = v);
+            slide("IslandWidthSlider", "IslandWidthValue", v => cfg.IslandWidth = v);
+            foreach (var n in new[] { "IslandNotch", "IslandPill" })
+            {
+                var rb = El<RadioButton>(n);
+                rb.Checked += delegate { if (loading) return; cfg.IslandShape = (string)rb.Tag; Save(); };
+            }
             El<Button>("BtnNewDockFolder").Click += delegate { AddDockFolder(); };
             toggle("TglDockMedia", v => cfg.DockMedia = v);
             toggle("TglDockClaude", v => { if (!v) ClaudeLien.Disconnect(); cfg.DockClaude = v && ConnectClaude(); });
             toggle("TglTrash", v => cfg.DockTrash = v);
             El<Button>("BtnCursor").Click += delegate { ChooseCursor(); };
-            toggle("TglClipboard", v => cfg.ClipboardHistory = v);
             toggle("TglRest", v => cfg.RestScreen = v);
             toggle("TglMuteWin", v => cfg.MuteWindowsNotifs = v);
             toggle("TglUpdate", v => cfg.AutoUpdate = v);
+        }
+
+        /// <summary>Les détails de l'encoche ne se déplient que si elle est allumée et qu'on clique sur son nom.</summary>
+        void FoldIsland(bool animate)
+        {
+            var fold = El<ToggleButton>("IslandFold");
+            fold.IsEnabled = cfg.Island;
+            if (!cfg.Island) fold.IsChecked = false;
+            Motion.Reveal(El<StackPanel>("IslandRow"), fold.IsChecked == true, animate);
         }
 
         void WireWidgets()
@@ -459,7 +476,26 @@ namespace Galet
 
         void WireApps()
         {
-            El<Button>("BtnAddApp").Click += delegate { AddApp(); };
+            El<Button>("BtnAddApp").Click += delegate
+            {
+                var menu = new ContextMenu();
+                menu.Items.Add(Entry("\uECAA", "Une appli", AddApp));
+                menu.Items.Add(Entry("\uE8B7", "Un dossier", AddDockFolder));
+                OpenMenu(menu, El<Button>("BtnAddApp"));
+            };
+            El<Button>("BtnOptions").Click += delegate
+            {
+                var menu = new ContextMenu();
+                Action<string, string> check = (name, text) => { var cb = El<CheckBox>(name); menu.Items.Add(Entry(cb.IsChecked == true ? "\uE73E" : null, text, delegate { cb.IsChecked = cb.IsChecked != true; cb.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, cb)); })); };
+                Action<string, string, string> press = (icon, name, text) => menu.Items.Add(Entry(icon, text, delegate { var b = El<Button>(name); b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, b)); }));
+                check("TglUpdate", "Mises à jour automatiques");
+                check("TglMuteWin", "Couper les notifs de Windows");
+                menu.Items.Add(new Separator());
+                press("\uE81C", "BtnRestoreBackup", "Sauvegardes");
+                press("\uE72C", "BtnRestart", "Redémarrer le dock");
+                press("\uE74D", "BtnUninstall", "Désinstaller Galet");
+                OpenMenu(menu, El<Button>("BtnOptions"));
+            };
         }
 
         void WireAdvanced()
@@ -489,7 +525,7 @@ namespace Galet
                 }
                 menu.Items.Add(new Separator());
                 menu.Items.Add(Entry("\uE7A7", "Revenir aux réglages d’origine", ResetSettings));
-                OpenMenu(menu, El<Button>("BtnRestoreBackup"));
+                OpenMenu(menu, El<Button>("BtnOptions"));
             };
         }
 
@@ -552,9 +588,7 @@ namespace Galet
             loading = true;
             try
             {
-                El<CheckBox>("TglStartup").IsChecked = Startup.Enabled;
                 El<CheckBox>("TglTaskbar").IsChecked = cfg.HideWindowsTaskbar;
-                El<CheckBox>("TglSounds").IsChecked = cfg.UiSounds;
                 El<CheckBox>("TglIntro").IsChecked = cfg.IntroAnimation;
                 RefreshIntroNote();
                 Sounds.Enabled = cfg.UiSounds;
@@ -564,9 +598,13 @@ namespace Galet
                 El<CheckBox>("TglDockClaude").IsChecked = cfg.DockClaude;
                 El<CheckBox>("TglRunning").IsChecked = cfg.ShowRunningApps;
                 El<CheckBox>("TglPreviews").IsChecked = cfg.WindowPreviews;
+                El<CheckBox>("TglIsland").IsChecked = cfg.Island;
+                FoldIsland(false);
+                El<Slider>("IslandSizeSlider").Value = cfg.IslandSize; El<TextBlock>("IslandSizeValue").Text = Math.Round(cfg.IslandSize * 100) + " %";
+                El<Slider>("IslandWidthSlider").Value = cfg.IslandWidth; El<TextBlock>("IslandWidthValue").Text = Math.Round(cfg.IslandWidth * 100) + " %";
+                El<RadioButton>(cfg.IslandShape == "pilule" ? "IslandPill" : "IslandNotch").IsChecked = true;
                 El<CheckBox>("TglTrash").IsChecked = cfg.DockTrash;
                 RefreshCursors();
-                El<CheckBox>("TglClipboard").IsChecked = cfg.ClipboardHistory;
                 El<CheckBox>("TglRest").IsChecked = cfg.RestScreen;
                 El<CheckBox>("TglMuteWin").IsChecked = cfg.MuteWindowsNotifs;
                 El<CheckBox>("TglUpdate").IsChecked = cfg.AutoUpdate;

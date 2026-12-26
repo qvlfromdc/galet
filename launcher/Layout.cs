@@ -20,7 +20,7 @@ namespace Galet
         /// <summary>Texte à gauche, contrôle à droite.</summary>
         static string Row(string texts, string control)
         {
-            return "<Border Style='{StaticResource Row}'><Grid MinHeight='25'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
+            return "<Border Style='{StaticResource Row}'><Grid MinHeight='28'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
                 texts + "<Grid Grid.Column='1' VerticalAlignment='Center'>" + control + "</Grid></Grid></Border>";
         }
 
@@ -36,13 +36,13 @@ namespace Galet
 
         static string IconButton(string name, string glyph, string tip)
         {
-            return "<Button x:Name='" + name + "' Style='{StaticResource Btn}' Padding='0' Width='36' FontWeight='Normal' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' Content='&#x" + glyph + ";' ToolTip='" + tip + "'/>";
+            return "<Button x:Name='" + name + "' Style='{StaticResource Btn}' Padding='0' Width='42' FontWeight='Normal' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' Content='&#x" + glyph + ";' ToolTip='" + tip + "'/>";
         }
 
         /// <summary>Titre et valeur sur une ligne, curseur dessous.</summary>
         static string Slide(string name, string value, string title, string min, string max)
         {
-            return "<Border Style='{StaticResource Row}' Padding='0,15,0,13'><StackPanel><Grid><TextBlock Text='" + title + "' Style='{StaticResource RowTitle}'/>" +
+            return "<Border Style='{StaticResource Row}' Padding='0,17,0,14'><StackPanel><Grid><TextBlock Text='" + title + "' Style='{StaticResource RowTitle}'/>" +
                 "<TextBlock x:Name='" + value + "' Style='{StaticResource Value}' HorizontalAlignment='Right'/></Grid>" +
                 "<Slider x:Name='" + name + "' Style='{StaticResource Sld}' Minimum='" + min + "' Maximum='" + max + "' Margin='0,10,0,0'/></StackPanel></Border>";
         }
@@ -126,53 +126,64 @@ namespace Galet
         static string Dock()
         {
             return Page("Dock", "Dock",
-                Slide("DockSizeSlider", "DockSizeValue", "Taille", "0.6", "1.5") +
-                Toggle("TglZoom", "Agrandir au survol") +
-                Toggle("TglRunning", "Afficher les applis ouvertes") +
-                Toggle("TglPreviews", "Aperçu des fenêtres") +
-                "<Border Style='{StaticResource Row}' Padding='0,15,0,13'><StackPanel><Grid><TextBlock Text='Couleur' Style='{StaticResource RowTitle}'/><TextBlock x:Name='AccentName' Style='{StaticResource Value}' HorizontalAlignment='Right'/></Grid><UniformGrid x:Name='AccentSwatches' Columns='7' Margin='-8,9,-8,-1'/></StackPanel></Border>" +
+                Card(Slide("DockSizeSlider", "DockSizeValue", "Taille", "0.6", "1.5") + Toggle("TglZoom", "Agrandir au survol")) +
+                Card("<Border Style='{StaticResource Row}'><StackPanel><Grid><TextBlock Text='Couleur' Style='{StaticResource RowTitle}'/><TextBlock x:Name='AccentName' Style='{StaticResource Value}' HorizontalAlignment='Right'/></Grid><UniformGrid x:Name='AccentSwatches' Columns='7' Margin='-8,10,-8,-1'/></StackPanel></Border>" +
                 WideChoice("Icônes", null, "iconstyle", "IconDefault:default:Origine", "IconDark:dark:Sombre", "IconTinted:tinted:Teinté", "IconClear:clear:Verre", "IconMono:mono:Mono") +
-                "<StackPanel x:Name='PublicIconsRow'>" + Row(Texts("Raccourcis communs", "", "PublicIconsNote"), Button("BtnPublicIcons", "Autoriser")) + "</StackPanel>" +
-                Toggle("TglDockMedia", "Musique") +
-                Toggle("TglDockClaude", "Limite Claude", "Donnée par Claude Code. Abonnement payant requis.") +
-                Toggle("TglTrash", "Corbeille") +
-                Row(Texts("Applis", "Glisse une icône du dock pour la déplacer, clic droit pour la retirer."), Button("BtnAddApp", "Ajouter")) +
-                Row(Texts("Dossier dans le dock", "Glisse ensuite des applis dessus."), Button("BtnNewDockFolder", "Créer")));
+                "<StackPanel x:Name='PublicIconsRow'>" + Row(Texts("Raccourcis communs", "", "PublicIconsNote"), Button("BtnPublicIcons", "Autoriser")) + "</StackPanel>") +
+                Card("<UniformGrid Columns='2' Margin='-5,5,-5,5'>" + Tile("TglDockMedia", "E8D6", "Musique") + Tile("TglRunning", "E71D", "Applis ouvertes") + Tile("TglDockClaude", "EC4A", "Limite Claude") + Tile("TglTrash", "E74D", "Corbeille") + "</UniformGrid>" +
+                Row(Texts("Ajouter au dock", null), Button("BtnAddApp", "Ajouter"))));
+        }
+
+        /// <summary>Une carte arrondie : des réglages qui vont ensemble, sans trait entre eux.</summary>
+        static string Card(string content)
+        {
+            return "<Border Style='{StaticResource Card}'><StackPanel><StackPanel.Resources><Style x:Key='Row' TargetType='Border'><Setter Property='Padding' Value='0,9'/></Style></StackPanel.Resources>" + content + "</StackPanel></Border>";
+        }
+
+        /// <summary>Une grande touche avec une image : noire quand c'est allumé.</summary>
+        static string Tile(string name, string glyph, string title)
+        {
+            return "<CheckBox x:Name='" + name + "' Style='{StaticResource Tile}' Tag='&#x" + glyph + ";' Content='" + title + "'/>";
+        }
+
+        /// <summary>L'encoche : une ligne ; un clic sur son nom déplie la forme et la taille.</summary>
+        static string Island()
+        {
+            return Card("<Grid MinHeight='46'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
+                "<ToggleButton x:Name='IslandFold' Style='{StaticResource Fold}' Content='Encoche'/><CheckBox x:Name='TglIsland' Grid.Column='1' Style='{StaticResource Switch}'/></Grid>" +
+                "<StackPanel x:Name='IslandRow'>" +
+                WideChoice("Forme", null, "islandshape", "IslandNotch:encoche:Collée au bord", "IslandPill:pilule:Flottante") +
+                Slide("IslandSizeSlider", "IslandSizeValue", "Taille", "0.7", "1.6") +
+                Slide("IslandWidthSlider", "IslandWidthValue", "Largeur", "0.7", "1.6") + "</StackPanel>");
         }
 
         static string Desktop()
         {
             return Page("Widgets", "Bureau",
-                Row(Texts("Dossiers", "", "FoldersInfo"), Button("BtnNewDesktopFolder", "Nouveau")) +
-                Row(Texts("Curseur", "", "CursorName"), Button("BtnCursor", "Changer")) +
-                Toggle("TglRest", "Écran de repos", "Une grande horloge quand tu t’absentes.") +
-                Section("Widgets") +
-                "<Border Style='{StaticResource Row}'><StackPanel><Grid><TextBlock Text='Météo' Style='{StaticResource RowTitle}' VerticalAlignment='Center'/><CheckBox x:Name='TglWWeather' Style='{StaticResource Switch}' HorizontalAlignment='Right'/></Grid>" +
-                "<Grid x:Name='CityRow' Margin='0,12,0,0'><TextBox x:Name='CityBox' Style='{StaticResource Field}'/><TextBlock x:Name='CityHint' Text='Ta ville' FontSize='13.5' Foreground='{DynamicResource Faint}' VerticalAlignment='Center' Margin='13,0,0,0' IsHitTestVisible='False'/></Grid></StackPanel></Border>" +
-                Toggle("TglWSystem", "Processeur et mémoire") +
-                Toggle("TglWNetwork", "Réseau") +
-                Toggle("TglWDevices", "Batteries"));
+                Island() +
+                Card("<TextBlock Text='Widgets' Style='{StaticResource RowTitle}' FontWeight='SemiBold' Margin='0,10,0,12'/>" +
+                    "<UniformGrid Columns='2' Margin='-5,0,-5,5'>" + Tile("TglWWeather", "E753", "Météo") + Tile("TglWSystem", "E950", "Processeur") + Tile("TglWNetwork", "E701", "Réseau") + Tile("TglWDevices", "E83F", "Batteries") + "</UniformGrid>" +
+                    "<Grid x:Name='CityRow' Margin='0,6,0,8'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='180'/></Grid.ColumnDefinitions><TextBlock Text='Ville' Style='{StaticResource RowTitle}' VerticalAlignment='Center'/>" +
+                    "<TextBox x:Name='CityBox' Grid.Column='1' Style='{StaticResource Field}'/><TextBlock x:Name='CityHint' Grid.Column='1' Text='Ta ville' FontSize='13.5' Foreground='{DynamicResource Faint}' VerticalAlignment='Center' Margin='12,0,0,0' IsHitTestVisible='False'/></Grid>") +
+                Card(Row(Texts("Dossiers", "", "FoldersInfo"), Button("BtnNewDesktopFolder", "Nouveau")) +
+                    Row(Texts("Curseur", "", "CursorName"), Button("BtnCursor", "Changer")) +
+                    Toggle("TglRest", "Horloge de repos")));
         }
 
         static string General()
         {
             return Page("Home", "Général",
-                "<Border Style='{StaticResource Row}'><Grid><StackPanel Orientation='Horizontal' VerticalAlignment='Center'><Ellipse x:Name='StatusDot' Width='8' Height='8' Margin='1,1,10,0' VerticalAlignment='Center'/><TextBlock x:Name='StatusTitle' Style='{StaticResource RowTitle}'/></StackPanel>" +
-                "<Grid HorizontalAlignment='Right'>" + Button("BtnStart", "Démarrer", "PrimaryBtn") + Button("BtnRestart", "Redémarrer") + "</Grid></Grid></Border>" +
-                WideChoice("Apparence", null, "theme", "ThemeAuto:auto:Auto", "ThemeLight:light:Clair", "ThemeDark:dark:Sombre", "ThemeWall:wall:Fond") +
-                Toggle("TglStartup", "Ouvrir avec Windows") +
-                Toggle("TglUpdate", "Mises à jour automatiques", "Galet télécharge les nouvelles versions et te propose de relancer.") +
-                Toggle("TglClipboard", "Copier-coller", "Win + V ouvre tes derniers textes et images copiés.") +
-                Toggle("TglMuteWin", "Couper les notifs Windows", "Les bulles de Galet les remplacent.") +
-                Row(Texts("Sauvegardes", "", "BackupInfo"), Button("BtnRestoreBackup", "Choisir")) +
-                Row(Texts("Désinstaller", null), Button("BtnUninstall", "Désinstaller", "DangerBtn")));
+                "<StackPanel x:Name='StatusRow'>" + Card(Row("<StackPanel Orientation='Horizontal' VerticalAlignment='Center'><Ellipse x:Name='StatusDot' Width='9' Height='9' Margin='1,1,11,0' VerticalAlignment='Center'/><TextBlock x:Name='StatusTitle' Style='{StaticResource RowTitle}'/></StackPanel>", Button("BtnStart", "Démarrer", "PrimaryBtn"))) + "</StackPanel>" +
+                Card(WideChoice("Apparence", null, "theme", "ThemeAuto:auto:Auto", "ThemeLight:light:Clair", "ThemeDark:dark:Sombre", "ThemeWall:wall:Fond")) +
+                Card(Row(Texts("Plus d’options", null), IconButton("BtnOptions", "E712", "Plus d’options"))));
         }
 
-        /// <summary>Réglages retirés de l'interface (l'appli choisit toute seule) : gardés hors de l'écran, leur logique est intacte.</summary>
+        /// <summary>Réglages retirés de l'interface (rangés dans « Plus d'options », ou décidés par l'appli) : gardés hors de l'écran, leur logique est intacte.</summary>
         static string Retired()
         {
-            return "<StackPanel Visibility='Collapsed'><TextBlock x:Name='IntroNote'/><Button x:Name='BtnIntroImage'/>" +
-                string.Concat(new[] { "TglTaskbar", "TglSounds", "TglIntro" }.Select(n => "<CheckBox x:Name='" + n + "'/>")) + "</StackPanel>";
+            return "<StackPanel Visibility='Collapsed'><TextBlock x:Name='IntroNote'/><TextBlock x:Name='BackupInfo'/>" +
+                string.Concat(new[] { "BtnIntroImage", "BtnNewDockFolder", "BtnRestart", "BtnRestoreBackup", "BtnUninstall" }.Select(n => "<Button x:Name='" + n + "'/>")) +
+                string.Concat(new[] { "TglTaskbar", "TglIntro", "TglPreviews", "TglUpdate", "TglMuteWin" }.Select(n => "<CheckBox x:Name='" + n + "'/>")) + "</StackPanel>";
         }
 
         // ------------------------------------------------------------------ Fenêtre
@@ -183,7 +194,7 @@ namespace Galet
 <Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='{DynamicResource Bg}'>
   <Grid x:Name='Shell'>
     <!-- La scène : les écrans du PC -->
-    <Grid x:Name='StageArea' Margin='0,0,386,0' ClipToBounds='True' Background='Transparent'>
+    <Grid x:Name='StageArea' Margin='0,0,434,0' ClipToBounds='True' Background='Transparent'>
       <Canvas x:Name='Stage'/>
       <StackPanel Orientation='Horizontal' Margin='24,20,0,0' HorizontalAlignment='Left' VerticalAlignment='Top' IsHitTestVisible='False'>
         <Image x:Name='Logo' Width='44' Height='44' RenderOptions.BitmapScalingMode='HighQuality'/>
@@ -207,7 +218,7 @@ namespace Galet
     </Grid>
 
     <!-- Réglages -->
-    <Border x:Name='Inspector' HorizontalAlignment='Right' Width='372' Margin='0,44,14,14' CornerRadius='22' Background='{DynamicResource Panel}'>
+    <Border x:Name='Inspector' HorizontalAlignment='Right' Width='420' Margin='0,44,14,14' CornerRadius='22' Background='{DynamicResource Panel}'>
       <Grid x:Name='Pages'>" + Library() + Dock() + Desktop() + General() + @"
         <Rectangle x:Name='PageFade' Height='34' VerticalAlignment='Bottom' RadiusX='22' RadiusY='22' IsHitTestVisible='False'><Rectangle.Fill><LinearGradientBrush StartPoint='0,0' EndPoint='0,1'><GradientStop Color='{DynamicResource PanelC0}' Offset='0'/><GradientStop Color='{DynamicResource PanelC}' Offset='1'/></LinearGradientBrush></Rectangle.Fill></Rectangle>
       </Grid>
@@ -227,7 +238,7 @@ namespace Galet
   </Grid>
 
   <!-- Notification -->
-  <Border x:Name='Toast' Visibility='Collapsed' HorizontalAlignment='Center' VerticalAlignment='Top' Margin='0,20,386,0' Height='46' CornerRadius='14' Background='{DynamicResource ToastBg}'>
+  <Border x:Name='Toast' Visibility='Collapsed' HorizontalAlignment='Center' VerticalAlignment='Top' Margin='0,20,434,0' Height='46' CornerRadius='14' Background='{DynamicResource ToastBg}'>
     <StackPanel Orientation='Horizontal' Margin='16,0,8,0'>
       <TextBlock x:Name='ToastIcon' Style='{StaticResource Glyph}' Foreground='{DynamicResource ToastInk}'/>
       <TextBlock x:Name='ToastText' Margin='11,0,10,0' VerticalAlignment='Center' Foreground='{DynamicResource ToastInk}' FontSize='14' MaxWidth='440' TextTrimming='CharacterEllipsis'/>

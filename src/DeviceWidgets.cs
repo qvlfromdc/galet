@@ -129,11 +129,12 @@ namespace Galet
             public string Name, Glyph;
             public int Percent = -1;
             public bool Charging;
+            public string Clean { get { return System.Text.RegularExpressions.Regex.Replace(Name ?? "", @"\s*\((BT|LE)\)\s*", " ").Trim(); } }
             public string Short
             {
                 get
                 {
-                    string n = System.Text.RegularExpressions.Regex.Replace(Name ?? "", @"\s*\((BT|LE)\)\s*", " ").Trim();
+                    string n = Clean;
                     var w = n.Split(' ');
                     return w.Length > 1 && w[0].Length <= 10 ? w[0] + " " + w[1] : n;
                 }
@@ -179,7 +180,10 @@ namespace Galet
 
         class Node { public string Id, Name; public Guid Container; public int Battery = -1; public bool? Connected; public uint Cod; }
 
-        public static List<Device> Read()
+        /// <summary>Casques, écouteurs et enceintes Bluetooth connectés (lecture légère : ni manettes ni souris).</summary>
+        public static List<Device> Headsets() { return Bluetooth().Where(d => d.Glyph == "\uE7F6").ToList(); }
+
+        static List<Device> Bluetooth()
         {
             var nodes = new List<Node>();
             foreach (var en in new[] { "BTHENUM", "BTHLE", "BTHLEDevice" }) nodes.AddRange(Nodes(en));
@@ -194,6 +198,12 @@ namespace Galet
                 bool audio = same.Any(n => (n.Name ?? "").IndexOf("Hands-Free", StringComparison.OrdinalIgnoreCase) >= 0 || (n.Name ?? "").IndexOf("Avrcp", StringComparison.OrdinalIgnoreCase) >= 0);
                 result.Add(new Device { Name = dev.Name, Percent = bat, Glyph = GlyphFor(dev.Name, dev.Cod, audio) });
             }
+            return result;
+        }
+
+        public static List<Device> Read()
+        {
+            var result = Bluetooth();
 
             // Manettes PlayStation : Windows ne donne pas leur batterie, on la lit dans ce qu'elles envoient.
             foreach (var pad in PlayStationPads())

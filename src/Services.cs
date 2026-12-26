@@ -73,6 +73,11 @@ namespace Galet
         public bool ShowRunningApps { get; set; }
         /// <summary>Miniatures des fenêtres ouvertes au survol d'une appli du dock.</summary>
         public bool WindowPreviews { get; set; }
+        /// <summary>L'encoche en haut de l'écran principal (musique, téléchargement, minuteur, Claude).</summary>
+        public bool Island { get; set; }
+        public double IslandSize { get; set; }    // 1 = normale
+        public double IslandWidth { get; set; }
+        public string IslandShape { get; set; }   // encoche (collée au bord) ou pilule (flottante)
         /// <summary>"auto", "light" ou "dark".</summary>
         public string Theme { get; set; }
         /// <summary>Le client prend les couleurs du fond d'écran en cours (le dock, lui, reste en sombre).</summary>
@@ -233,7 +238,8 @@ namespace Galet
             ShowBadges = true;
             IconStyle = "default";
             HideWindowsTaskbar = true;
-            ShowRunningApps = WindowPreviews = true;
+            ShowRunningApps = WindowPreviews = Island = true;
+            IslandSize = IslandWidth = 1; IslandShape = "encoche";
             Theme = "auto";
             Magnification = 0.38;
             SoundPack = "bulle"; SoundVolume = 0.5; LaunchAnim = "rebond"; ZoomRange = 2.6;
@@ -395,7 +401,7 @@ namespace Galet
             c.FolderGrid = true;  // dossiers toujours alignés sur la grille
             c.WidgetSnap = true;  // widgets toujours aimantés
             c.WidgetClock = false; c.WidgetCalendar = false; // widgets retirés
-            c.IntroAnimation = true; c.UiSounds = true; c.HideWindowsTaskbar = true; // réglage retiré : Galet remplace toujours la barre des tâches Windows
+            c.IntroAnimation = true; c.HideWindowsTaskbar = true; // réglage retiré : Galet remplace toujours la barre des tâches Windows
             if (c.Library == null) c.Library = new List<string>();
             if (c.BundledAdded == null) c.BundledAdded = new List<string>();
             if (c.WallpaperCrops == null) c.WallpaperCrops = new Dictionary<string, string>();
@@ -412,6 +418,7 @@ namespace Galet
             if (c.WallpaperLooks == null) c.WallpaperLooks = new Dictionary<string, string>();
             if (c.LookOwner == null) c.FollowWallpaper(); // les couleurs actuelles sont celles du fond actuel
             c.SoundPack = "bulle";
+            c.UiSounds = c.StartWithWindows = c.ClipboardHistory = true; // automatiques : plus de réglage dans l'interface
             if (c.SoundVolume < 0.05 || c.SoundVolume > 1) c.SoundVolume = 0.5;
             if (string.IsNullOrEmpty(c.LaunchAnim)) c.LaunchAnim = "rebond";
             if (c.ZoomRange < 1.6 || c.ZoomRange > 4) c.ZoomRange = 2.6;
@@ -846,7 +853,7 @@ namespace Galet
         {
             if (string.IsNullOrEmpty(path)) return null;
             ImageSource s;
-            if (cache.TryGetValue(path, out s)) return s;
+            lock (cache) if (cache.TryGetValue(path, out s)) return s;
             s = Load(path, 4); // SHIL_JUMBO (256 px)
             if (s == null || IsSmallInsideJumbo(s))
             {
@@ -854,7 +861,7 @@ namespace Galet
                 if (s2 != null) s = s2;
             }
             s = Enhance(s);
-            if (s != null) cache[path] = s; // icône pas encore lisible (disque lent, appli en cours de mise à jour) : on réessaiera
+            if (s != null) lock (cache) cache[path] = s; // icône pas encore lisible (disque lent, appli en cours de mise à jour) : on réessaiera
             return s;
         }
 
@@ -927,7 +934,36 @@ namespace Galet
             return res;
         }
 
-        public static void Forget(string path) { if (path != null) cache.Remove(path); }
+        public static void Forget(string path) { if (path != null) lock (cache) cache.Remove(path); }
+
+        /// <summary>L'icône si elle est déjà en mémoire, sinon null (ne lit rien sur le disque).</summary>
+        public static ImageSource Cached(string path)
+        {
+            ImageSource s = null;
+            if (!string.IsNullOrEmpty(path)) lock (cache) cache.TryGetValue(path, out s);
+            return s;
+        }
+
+        static System.Windows.Threading.Dispatcher worker;
+
+        /// <summary>Fil à part pour lire et teinter les icônes sans bloquer l'affichage. Il traite ses messages (WPF et le shell y créent des fenêtres cachées).</summary>
+        public static System.Windows.Threading.Dispatcher Worker
+        {
+            get
+            {
+                if (worker != null) return worker;
+                var ready = new System.Threading.ManualResetEvent(false);
+                var t = new System.Threading.Thread(delegate ()
+                {
+                    worker = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                    ready.Set();
+                    System.Windows.Threading.Dispatcher.Run();
+                });
+                t.IsBackground = true; t.Name = "Icones"; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start();
+                ready.WaitOne();
+                return worker;
+            }
+        }
 
         static ImageSource Load(string path, int list)
         {
@@ -1521,6 +1557,15 @@ namespace Galet
                 }
                 else RunSchtasks("/Delete /TN \"" + TaskName + "\" /F");
             }
+        }
+
+        /// <summary>Démarrage automatique, sauf si la personne l'a coupé dans Windows (Gestionnaire des tâches) : son choix est respecté.</summary>
+        public static void Auto()
+        {
+            byte[] state = null;
+            try { using (var a = Registry.CurrentUser.OpenSubKey(ApprovedKey)) if (a != null) state = a.GetValue(TaskName) as byte[]; } catch { }
+            if (state != null && state.Length > 0 && (state[0] & 1) == 1) RunSchtasks("/Delete /TN \"" + TaskName + "\" /F");
+            else Enabled = true;
         }
 
         /// <summary>Crée (ou met à jour) la tâche planifiée si elle manque ou pointe vers un ancien emplacement.</summary>

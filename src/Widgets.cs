@@ -528,12 +528,24 @@ namespace Galet
         public override double H { get { return 150; } }
         TextBlock cpuText, ramText;
         Border cpuFill, ramFill;
-        PerformanceCounter cpu;
+        long idle0, all0;
         double barW = W - 40;
 
         [StructLayout(LayoutKind.Sequential)]
         struct MEMORYSTATUSEX { public uint dwLength, dwMemoryLoad; public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual; }
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+        [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+        /// <summary>Occupation du processeur depuis l'appel précédent. Immédiat, contrairement aux compteurs de performance
+        /// de Windows, dont l'ouverture peut figer le démarrage plusieurs secondes.</summary>
+        internal static double CpuLoad(ref long idle0, ref long all0)
+        {
+            long idle, kernel, user;
+            if (!GetSystemTimes(out idle, out kernel, out user)) return 0;
+            long all = kernel + user, dAll = all - all0, dIdle = idle - idle0;   // le temps noyau comprend l'inactivité
+            idle0 = idle; all0 = all;
+            return dAll <= 0 ? 0 : Math.Max(0, Math.Min(100, 100.0 * (dAll - dIdle) / dAll));
+        }
 
         protected override FrameworkElement Build()
         {
@@ -544,8 +556,7 @@ namespace Galet
             ram.Margin = new Thickness(0, 16, 0, 0);
             sp.Children.Add(ram);
             sp.Children.Add(Bar(out ramFill));
-            try { cpu = new PerformanceCounter("Processor Information", "% Processor Time", "_Total"); cpu.NextValue(); }
-            catch { try { cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); cpu.NextValue(); } catch { cpu = null; } }
+            CpuLoad(ref idle0, ref all0);
             return sp;
         }
 
@@ -564,8 +575,7 @@ namespace Galet
 
         public override void Tick()
         {
-            double c = 0;
-            try { if (cpu != null) c = Math.Min(100, cpu.NextValue()); } catch { }
+            double c = CpuLoad(ref idle0, ref all0);
             cpuText.Text = Math.Round(c) + " %";
             cpuFill.Width = barW * c / 100;
 

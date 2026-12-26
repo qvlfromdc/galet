@@ -61,8 +61,6 @@ namespace Galet
         public void Show(IList<AppWindow> wins, Palette p, Native.RECT mon, int centerX, int bottomY)
         {
             double s = Monitors.Scale(mon);
-            bool fresh = window == null;
-            if (fresh) Create(mon, s);
             Release();
 
             double room = (mon.right - mon.left) / s - 2 * Side - 2 * Pad - 16;
@@ -71,14 +69,30 @@ namespace Galet
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var w in wins.Take(count)) row.Children.Add(MakeCard(w, p, width));
+            Present(row, new Thickness(Pad - Gap / 2, Pad, Pad - Gap / 2, Pad), p, mon, centerX, bottomY);
+        }
+
+        /// <summary>Le même panneau, avec autre chose que des fenêtres (la corbeille).</summary>
+        public void ShowContent(FrameworkElement content, Palette p, Native.RECT mon, int centerX, int bottomY)
+        {
+            Release();
+            Present(content, new Thickness(Pad), p, mon, centerX, bottomY);
+        }
+
+        void Present(FrameworkElement content, Thickness padding, Palette p, Native.RECT mon, int centerX, int bottomY)
+        {
+            double s = Monitors.Scale(mon);
+            bool fresh = window == null;
+            if (fresh) Create(mon, s);
+            else StopFade();
             var glass = new Border { CornerRadius = new CornerRadius(18) };
             shell = new Grid { Margin = new Thickness(Side, Side, Side, Bottom), Opacity = fresh ? 0 : 1 };
             shell.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Opacity = p.ShadowOpacity, Effect = new BlurEffect { Radius = 14 }, Margin = new Thickness(0, 2, 0, -2) });
             shell.Children.Add(glass);
             shell.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(18), Padding = new Thickness(Pad - Gap / 2, Pad, Pad - Gap / 2, Pad), Child = row,
-                Background = new SolidColorBrush(p.PanelBg), BorderBrush = new SolidColorBrush(p.Hairline), BorderThickness = new Thickness(1)
+                CornerRadius = new CornerRadius(18), Padding = padding, Child = content,
+                Background = new SolidColorBrush(Color.FromArgb((byte)(p.Dark ? 185 : 215), p.PanelBg.R, p.PanelBg.G, p.PanelBg.B)), BorderBrush = new SolidColorBrush(p.Hairline), BorderThickness = new Thickness(1)
             });
             window.Content = shell;
             if (fresh) window.Show();
@@ -98,6 +112,8 @@ namespace Galet
                 if (img != null) glass.Background = new ImageBrush(img) { Stretch = Stretch.Fill };
             }
             catch (Exception ex) { Log.Write("Verre des aperçus : " + ex.Message); }
+            // Fond d'écran illisible : une couleur pleine, sinon l'ombre noire se voit à travers.
+            if (glass.Background == null) glass.Background = new SolidColorBrush(p.Dark ? Color.FromRgb(44, 44, 50) : Color.FromRgb(244, 244, 248));
 
             foreach (var c in cards)
                 if (DwmRegisterThumbnail(handle, c.Win.Handle, out c.Thumb) != 0) c.Thumb = IntPtr.Zero;
@@ -244,7 +260,7 @@ namespace Galet
         /// <summary>La souris bouge sur le dock : on surveille quelle icône elle regarde (rien ne tourne le reste du temps).</summary>
         void WatchPreview()
         {
-            if (!cfg.WindowPreviews || (previewTimer != null && previewTimer.IsEnabled)) return;
+            if (!cfg.WindowPreviews && !cfg.DockTrash || (previewTimer != null && previewTimer.IsEnabled)) return;
             if (previewTimer == null)
             {
                 previewTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(50) };
@@ -262,9 +278,9 @@ namespace Galet
         void PreviewTick()
         {
             var now = DateTime.UtcNow;
-            bool allowed = cfg.WindowPreviews && !dragging && dragCandidate == null && !fullscreenHidden && folderPopup == null;
+            bool allowed = !dragging && dragCandidate == null && !fullscreenHidden && folderPopup == null;
             var over = allowed && mouseInside ? HitTest(mouseX) : null;
-            string key = over != null && over.Kind == ItemKind.App ? over.Key : null;
+            string key = over != null && (over.Kind == ItemKind.App && cfg.WindowPreviews || over.Kind == ItemKind.Trash) ? over.Key : null;
             if (key != previewBlocked) previewBlocked = null;
             if (key != previewWaiting) { previewWaiting = key; previewSince = now; }
 
@@ -273,10 +289,15 @@ namespace Galet
             if (key != null && key == previewBlocked) return;
             if (key != null && key != previewKey && (now - previewSince).TotalMilliseconds >= (PreviewOpen ? PreviewSwitch : PreviewDelay))
             {
-                var wins = Previewable(over);
-                if (wins.Count > 0) OpenPreview(over, wins); else ClosePreview();
+                if (over.Kind == ItemKind.Trash) OpenTrash();
+                else
+                {
+                    var wins = Previewable(over);
+                    if (wins.Count > 0) OpenPreview(over, wins); else ClosePreview();
+                }
             }
 
+            if (!PreviewOpen && key != TrashKey) previewKey = null; // partie avant que la corbeille soit lue
             if (!PreviewOpen) { if (!mouseInside) previewTimer.Stop(); return; }
 
             // Reste ouvert tant que la souris est sur l'icône, sur le panneau, ou sur le chemin entre les deux.
@@ -287,6 +308,7 @@ namespace Galet
 
             if ((now - previewPlaced).TotalMilliseconds < 300) return;
             previewPlaced = now;
+            if (previewKey == TrashKey) { if (trashCount != trashShown) OpenTrash(); return; } // vidée ou remplie entre-temps
             var it = items.FirstOrDefault(i => i.Key == previewKey);
             var current = it == null ? new List<AppWindow>() : Previewable(it);
             if (current.Count == 0) ClosePreview();
@@ -302,10 +324,21 @@ namespace Galet
             return Native.GetWindowRect(backHwnd, out dr) && p.x >= b.left && p.x < b.right && p.y >= b.bottom && p.y < dr.top + panelTop * Scale().Y;
         }
 
-        void OpenPreview(DockItem it, List<AppWindow> wins)
+        /// <summary>Où poser le panneau : au-dessus de l'icône agrandie, pour ne jamais la couvrir.</summary>
+        bool PreviewSpot(DockItem it, out int x, out int bottom)
         {
             Native.RECT dr;
-            if (!Native.GetWindowRect(backHwnd, out dr)) return;
+            x = bottom = 0;
+            if (!Native.GetWindowRect(backHwnd, out dr)) return false;
+            var sc = Scale();
+            double iconTop = panelTop + PadTop - Slot * Math.Max(0, cfg.Magnification) - 2;
+            bottom = dr.top + (int)Math.Round(Math.Min(iconTop, panelTop) * sc.Y);
+            x = dr.left + (int)Math.Round(it.X * sc.X);
+            return true;
+        }
+
+        void MakePreview()
+        {
             if (preview == null)
                 preview = new WindowPreview
                 {
@@ -313,14 +346,17 @@ namespace Galet
                     Chosen = w => { BlockPreview(); WindowTracker.Activate(w.Handle); SoonRefresh(); },
                     Closing = w => { Native.PostMessage(w.Handle, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); SoonRefresh(); }
                 };
-            var sc = Scale();
-            // Au-dessus de l'icône agrandie, pour ne jamais la couvrir.
-            double iconTop = panelTop + PadTop - Slot * Math.Max(0, cfg.Magnification) - 2;
-            int bottom = dr.top + (int)Math.Round(Math.Min(iconTop, panelTop) * sc.Y);
+        }
+
+        void OpenPreview(DockItem it, List<AppWindow> wins)
+        {
+            int x, bottom;
+            if (!PreviewSpot(it, out x, out bottom)) return;
+            MakePreview();
             previewKey = it.Key;
             previewList = wins.Select(w => w.Handle).ToList();
             previewLeft = previewPlaced = DateTime.UtcNow;
-            preview.Show(wins, P, targetMonitor, dr.left + (int)Math.Round(it.X * sc.X), bottom);
+            preview.Show(wins, P, targetMonitor, x, bottom);
             StartAnimating(); // le nom au-dessus de l'icône s'efface
         }
 

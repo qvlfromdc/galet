@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace Galet
 {
@@ -58,8 +59,25 @@ namespace Galet
 
         static IntPtr Hook(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
         {
-            if (msg == WM_CLIPBOARDUPDATE && Shell.Cfg != null && Shell.Cfg.ClipboardHistory && DateTime.UtcNow > ignoreUntil) Capture();
+            if (msg == WM_CLIPBOARDUPDATE && Shell.Cfg != null && Shell.Cfg.ClipboardHistory && DateTime.UtcNow > ignoreUntil) { tries = 0; Capture(); }
             return IntPtr.Zero;
+        }
+
+        static int tries;
+        static DispatcherTimer again;
+
+        /// <summary>Une autre appli tient le presse-papiers : on repasse un peu plus tard, quelques fois.</summary>
+        static void Later(string why)
+        {
+            if (++tries > 6) { Log.Write("Presse-papiers : " + why); return; }
+            if (again == null)
+            {
+                again = new DispatcherTimer();
+                again.Tick += delegate { again.Stop(); if (source != null && Shell.Cfg != null && Shell.Cfg.ClipboardHistory) Capture(); };
+            }
+            again.Stop();
+            again.Interval = TimeSpan.FromMilliseconds(60 * tries);
+            again.Start();
         }
 
         static void Capture()
@@ -93,7 +111,8 @@ namespace Galet
                 while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
                 var ch = Changed; if (ch != null) ch();
             }
-            catch (Exception ex) { Log.Write("Presse-papiers : " + ex.Message); }   // presse-papiers occupé par une autre appli
+            catch (ExternalException ex) { Later(ex.Message); }   // presse-papiers occupé par une autre appli
+            catch (Exception ex) { Log.Write("Presse-papiers : " + ex.Message); }
         }
 
         /// <summary>Remet l'élément dans le presse-papiers (et en tête de l'historique).</summary>

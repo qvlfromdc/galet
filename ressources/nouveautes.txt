@@ -1,3 +1,10 @@
+# 202612252345 | 25 décembre 2026
+Encoche en haut de l'écran : Musique, téléchargements, batterie du casque et limite Claude. Un clic l'ouvre, la molette règle le son, un clic sur la barre avance dans le morceau. Taille et forme dans la page Bureau.
+Notifications regroupées : Une pile par appli, qui se déplie d'un clic.
+Corbeille au survol : Passe la souris dessus pour voir ce qu'elle contient et remettre un fichier à sa place.
+Réglages plus clairs : Moins de boutons : les sons, l'ouverture avec Windows et Win + V sont automatiques. Les pages Dock, Bureau et Général sont rangées en cartes, avec un aperçu fidèle de l'encoche et des widgets.
+Démarrage plus fluide : Le dock arrive d'abord, le reste suit sans le bloquer.
+Nouvelle ouverture : Le G se dessine d'un seul trait de lumière. Plus courte et plus sobre.
 # 202612250250 | 25 décembre 2026
 Nouveau dossier bien visible : Il s'ouvre en grand au milieu de l'écran, prêt à être nommé.
 # 202612250240 | 25 décembre 2026

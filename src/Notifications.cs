@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -132,7 +132,7 @@ namespace Galet
         readonly Grid days;
         DateTime month;
 
-        const double Width = 340;
+        const double Width = 360;
         static readonly CultureInfo Fr = new CultureInfo("fr-FR");
         static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
@@ -147,7 +147,7 @@ namespace Galet
 
             // ---- Notifications
             var head = new Grid { Margin = new Thickness(4, 0, 2, 10) };
-            head.Children.Add(new TextBlock { Text = "Notifications", FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Ink(1), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = "Notifications", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Ink(1), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), VerticalAlignment = VerticalAlignment.Center });
             clearAll = Pill("Tout effacer", delegate { Notifs.Clear(); Show(new List<NotifItem>()); });
             clearAll.HorizontalAlignment = HorizontalAlignment.Right;
             clearAll.Visibility = Visibility.Collapsed;
@@ -155,7 +155,7 @@ namespace Galet
             body.Children.Add(head);
 
             list = new StackPanel();
-            scroll = new ScrollViewer { MaxHeight = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = list, Focusable = false };
+            scroll = new ScrollViewer { MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = list, Focusable = false };
             empty = new TextBlock { Text = "Chargement…", FontSize = 12.5, Foreground = Ink(.55), Margin = new Thickness(4, 4, 4, 8) };
             body.Children.Add(empty);
             body.Children.Add(scroll);
@@ -198,24 +198,25 @@ namespace Galet
             empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             clearAll.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-            // Groupes par appli, l'appli à la notification la plus récente en premier.
+            // Une pile par appli, la plus récente en premier. Un clic sur la pile la déplie.
             foreach (var g in items.GroupBy(i => i.App).OrderByDescending(g => g.Max(i => i.Time)))
             {
-                var first = g.First();
-                var img = new Image { Width = 16, Height = 16, Source = StartApps.CachedIcon(first.AppId), VerticalAlignment = VerticalAlignment.Center };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                List<Image> slots;
-                if (!iconSlots.TryGetValue(first.AppId, out slots)) iconSlots[first.AppId] = slots = new List<Image>();
-                slots.Add(img);
-                if (img.Source == null && first.AppId.Length > 0) NeedIcon(first.AppId);
+                var all2 = g.OrderByDescending(i => i.Time).ToList();
+                string app = g.Key;
+                if (all2.Count == 1) { list.Children.Add(Card(all2, false)); continue; }
+                if (!opened.Contains(app)) { list.Children.Add(Card(all2, true)); continue; }
 
-                var gh = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, list.Children.Count == 0 ? 0 : 10, 0, 6) };
-                gh.Children.Add(img);
-                gh.Children.Add(new TextBlock { Text = g.Key, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink(.8), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-                list.Children.Add(gh);
-                foreach (var n in g.OrderByDescending(i => i.Time)) list.Children.Add(Card(n));
+                var head = new Grid { Margin = new Thickness(6, list.Children.Count == 0 ? 0 : 8, 2, 7) };
+                head.Children.Add(new TextBlock { Text = app, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ink(.9), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 90, 0) });
+                var less = Pill("Réduire", delegate { opened.Remove(app); Show(items); });
+                less.HorizontalAlignment = HorizontalAlignment.Right;
+                head.Children.Add(less);
+                list.Children.Add(head);
+                foreach (var n in all2) list.Children.Add(Card(new List<NotifItem> { n }, false));
             }
         }
+
+        readonly HashSet<string> opened = new HashSet<string>();
 
         public void SetIcon(string appId, ImageSource src)
         {
@@ -226,43 +227,79 @@ namespace Galet
         static string When(DateTime t)
         {
             DateTime today = DateTime.Today;
+            double min = (DateTime.Now - t).TotalMinutes;
+            if (min >= 0 && min < 1) return "maintenant";
+            if (min >= 0 && min < 60) return "il y a " + (int)min + " min";
             if (t.Date == today) return t.ToString("HH:mm");
-            if (t.Date == today.AddDays(-1)) return "Hier " + t.ToString("HH:mm");
+            if (t.Date == today.AddDays(-1)) return "hier " + t.ToString("HH:mm");
             return t.ToString("ddd d MMM", Fr);
         }
 
-        FrameworkElement Card(NotifItem n)
+        Image AppIcon(string id)
         {
-            var text = new StackPanel { Margin = new Thickness(12, 9, 34, 10) };
-            if (!string.IsNullOrEmpty(n.Title))
-                text.Children.Add(new TextBlock { Text = n.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Ink(.96), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxHeight = 34 });
-            if (!string.IsNullOrEmpty(n.Body))
-                text.Children.Add(new TextBlock { Text = n.Body, FontSize = 12, Foreground = Ink(.72), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 50, Margin = new Thickness(0, 2, 0, 0) });
-            text.Children.Add(new TextBlock { Text = When(n.Time), FontSize = 11, Foreground = Ink(.45), Margin = new Thickness(0, 4, 0, 0) });
+            var img = new Image { Width = 34, Height = 34, Source = StartApps.CachedIcon(id), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            List<Image> slots;
+            bool first = !iconSlots.TryGetValue(id, out slots);
+            if (first) iconSlots[id] = slots = new List<Image>();
+            slots.Add(img);
+            if (first && img.Source == null && id.Length > 0) NeedIcon(id);
+            return img;
+        }
 
-            var x = new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Foreground = Ink(.75), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var close = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = Brushes.Transparent, Child = x, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 7, 0), Opacity = 0, Cursor = Cursors.Hand, ToolTip = "Effacer" };
-            var g = new Grid();
-            g.Children.Add(text); g.Children.Add(close);
-            var card = new Border { CornerRadius = new CornerRadius(14), Background = Soft, Margin = new Thickness(0, 0, 0, 6), Child = g, Cursor = Cursors.Hand };
-            card.MouseEnter += delegate { card.Background = Hover; close.Opacity = 1; };
-            card.MouseLeave += delegate { card.Background = Soft; close.Opacity = 0; };
-            close.MouseEnter += delegate { close.Background = Hover; };
-            close.MouseLeave += delegate { close.Background = Brushes.Transparent; };
+        /// <summary>Une carte : la notification la plus récente du lot, et le bord d'une seconde carte dessous si c'est une pile.</summary>
+        FrameworkElement Card(List<NotifItem> lot, bool pile)
+        {
+            var n = lot[0];
+            bool titled = !string.IsNullOrEmpty(n.Title);
+            var text = new StackPanel { Margin = new Thickness(12, 11, 14, 12), VerticalAlignment = VerticalAlignment.Center };
+            var head = new DockPanel { LastChildFill = true };
+            var when = new TextBlock { Text = When(n.Time), FontSize = 12, Foreground = Ink(.5), Margin = new Thickness(10, 1, 0, 0) };
+            DockPanel.SetDock(when, System.Windows.Controls.Dock.Right);
+            head.Children.Add(when);
+            head.Children.Add(new TextBlock { Text = titled ? n.Title : n.App, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ink(.98), TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(head);
+            if (!string.IsNullOrEmpty(n.Body))
+                text.Children.Add(new TextBlock { Text = n.Body, FontSize = 13, LineHeight = 17, Foreground = Ink(.8), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 51, Margin = new Thickness(0, 1, 0, 0) });
+            int more = lot.Count - 1;
+            string foot = pile ? (more == 1 ? "1 autre" : more + " autres") + " de " + n.App : titled && !string.Equals(n.Title, n.App, StringComparison.OrdinalIgnoreCase) ? n.App : null;
+            if (!string.IsNullOrEmpty(foot))
+                text.Children.Add(new TextBlock { Text = foot, FontSize = 12, Foreground = Ink(.5), Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+
+            var x = new TextBlock { Text = "\uE711", FontFamily = IconFont, FontSize = 9, Foreground = Ink(.95), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var solid = P.Dark ? Color.FromRgb(92, 92, 98) : Colors.White;
+            var close = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(solid), BorderBrush = Ink(.14), BorderThickness = new Thickness(1), Child = x,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(3, 3, 0, 0), Opacity = 0, Cursor = Cursors.Hand
+            };
+            System.Windows.Automation.AutomationProperties.SetName(close, "Effacer");
+            var row = new DockPanel();
+            var icon = AppIcon(n.AppId ?? "");
+            DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
+            row.Children.Add(icon); row.Children.Add(text);
+
+            var face = new Border { CornerRadius = new CornerRadius(16), Background = Soft, Child = row, Cursor = Cursors.Hand };
+            var g = new Grid { Margin = new Thickness(0, 0, 0, pile ? 14 : 8), Background = Brushes.Transparent };
+            if (pile) g.Children.Add(new Border { CornerRadius = new CornerRadius(0, 0, 14, 14), Background = Soft, Height = 6, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(14, 0, 14, -7) });
+            g.Children.Add(face); g.Children.Add(close);
+            g.MouseEnter += delegate { face.Background = Hover; close.Opacity = 1; };
+            g.MouseLeave += delegate { face.Background = Soft; close.Opacity = 0; };
             close.MouseLeftButtonUp += delegate (object s, MouseButtonEventArgs e)
             {
                 e.Handled = true;
-                Notifs.Remove(n.Id);
-                Show(items.Where(i => i.Id != n.Id).ToList());
+                foreach (var i in lot) Notifs.Remove(i.Id);
+                Show(items.Where(i => !lot.Contains(i)).ToList());
             };
-            // Clic sur la notification : on ouvre son appli.
-            card.MouseLeftButtonUp += delegate
+            // Clic : une pile se déplie ; une notification seule ouvre son appli et s'efface.
+            face.MouseLeftButtonUp += delegate
             {
-                if (string.IsNullOrEmpty(n.AppId)) return;
+                if (pile) { opened.Add(n.App); Show(items); return; }
                 Close();
-                StartApps.Launch(new StartApp { Name = n.App, Id = n.AppId });
+                Notifs.Remove(n.Id);
+                Bubbles.GoTo(n);
             };
-            return card;
+            return g;
         }
 
         // ------------------------------------------------------------------ Calendrier
@@ -425,7 +462,7 @@ namespace Galet
             w.SizeChanged += delegate { if (placed) PlaceFolder(w, it, glass); };
 
             // Icônes des applis, chargées en arrière-plan.
-            int px = (int)Math.Round(32 * Math.Max(1, s));
+            const int px = 96;
             content.NeedIcon = delegate (string appId)
             {
                 var t = new Thread(delegate ()

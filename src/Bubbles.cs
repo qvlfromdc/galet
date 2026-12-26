@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -38,7 +38,8 @@ namespace Galet
         static Native.RECT bannerHome; static bool bannerMoved;
         static uint bannerPid;
 
-        class Bubble { public Window Win; public NotifItem Item; public DispatcherTimer Life; public double Y; public bool Closing; }
+        class Bubble { public Window Win; public NotifItem Item; public DispatcherTimer Life; public double Y; public bool Closing, Hover;
+            public List<NotifItem> All; public StackPanel Words; public Border Under; public Color Ink; public Grid Root; public TranslateTransform Slide; }
 
         public static void Start()
         {
@@ -110,72 +111,164 @@ namespace Galet
 
         // ------------------------------------------------------------------ Une bulle
 
+        static bool Dark { get { try { return DesktopIcons.IsDark(); } catch { return true; } } }
+
+        static bool SameApp(NotifItem a, NotifItem b)
+        {
+            return a != null && b != null && (string.IsNullOrEmpty(a.AppId) || string.IsNullOrEmpty(b.AppId) ? a.App == b.App : a.AppId == b.AppId);
+        }
+
         static void Show(NotifItem n)
         {
-            bool dark = true;
-            try { dark = (Shell.Cfg.Theme ?? "auto") != "light"; } catch { }
-            var ink = dark ? Color.FromRgb(244, 244, 248) : Color.FromRgb(26, 26, 32);
-            var sub = Color.FromArgb(170, ink.R, ink.G, ink.B);
+            // Même appli déjà à l'écran : la bulle montre le dernier message et compte les autres, au lieu d'empiler.
+            var same = shown.FirstOrDefault(o => !o.Closing && SameApp(o.Item, n));
+            if (same != null) { Join(same, n); return; }
 
-            var icon = new Image { Width = 34, Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 12, 0) };
+            bool dark = Dark;
+            var ink = dark ? Color.FromRgb(245, 245, 247) : Color.FromRgb(29, 29, 31);
+            var icon = new Image { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-            var text = new StackPanel();
-            var head = new DockPanel { LastChildFill = true };
-            var when = new TextBlock { Text = "maintenant", FontSize = 11.5, Foreground = new SolidColorBrush(sub), Margin = new Thickness(8, 0, 0, 0) };
-            DockPanel.SetDock(when, System.Windows.Controls.Dock.Right);
-            head.Children.Add(when);
-            head.Children.Add(new TextBlock { Text = (n.App ?? "").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(sub), TextTrimming = TextTrimming.CharacterEllipsis });
-            text.Children.Add(head);
-            if (!string.IsNullOrEmpty(n.Title))
-                text.Children.Add(new TextBlock { Text = n.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(ink), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) });
-            if (!string.IsNullOrEmpty(n.Body))
-                text.Children.Add(new TextBlock { Text = n.Body, FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(215, ink.R, ink.G, ink.B)), TextWrapping = TextWrapping.Wrap, MaxHeight = 54, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
+
+            var b = new Bubble { Ink = ink, All = new List<NotifItem> { n } };
+            b.Words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            Fill(b, n);
 
             var row = new DockPanel();
             DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
             row.Children.Add(icon);
-            row.Children.Add(text);
-            var win = Open(row, dark, 5.5, n).Win;
-            // Icône de l'appli, chargée à part (COM du shell).
-            if (!string.IsNullOrEmpty(n.AppId))
+            row.Children.Add(b.Words);
+            Open(b, row, dark, 6, n);
+            LoadIcon(b.Win, icon, n.AppId);
+        }
+
+        /// <summary>Le texte d'une bulle : titre et heure, message, puis « + 2 autres » s'il y en a.</summary>
+        static void Fill(Bubble b, NotifItem n)
+        {
+            var words = b.Words;
+            words.Children.Clear();
+            var soft = new SolidColorBrush(Color.FromArgb(150, b.Ink.R, b.Ink.G, b.Ink.B));
+            bool titled = !string.IsNullOrEmpty(n.Title);
+
+            var head = new DockPanel { LastChildFill = true };
+            var when = new TextBlock { Text = Ago(n.Time), FontSize = 12, Foreground = soft, Margin = new Thickness(10, 1, 0, 0) };
+            DockPanel.SetDock(when, System.Windows.Controls.Dock.Right);
+            head.Children.Add(when);
+            head.Children.Add(new TextBlock { Text = titled ? n.Title : n.App, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(b.Ink), TextTrimming = TextTrimming.CharacterEllipsis });
+            words.Children.Add(head);
+            if (!string.IsNullOrEmpty(n.Body))
+                words.Children.Add(new TextBlock { Text = n.Body, FontSize = 13.5, LineHeight = 18, Foreground = new SolidColorBrush(Color.FromArgb(222, b.Ink.R, b.Ink.G, b.Ink.B)), TextWrapping = TextWrapping.Wrap, MaxHeight = 54, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+            int more = b.All.Count - 1;
+            string foot = more > 0 ? (more == 1 ? "1 autre" : more + " autres") + " de " + n.App : titled && !string.Equals(n.Title, n.App, StringComparison.OrdinalIgnoreCase) ? n.App : null;
+            if (!string.IsNullOrEmpty(foot))
+                words.Children.Add(new TextBlock { Text = foot, FontSize = 12, Foreground = soft, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) });
+        }
+
+        static string Ago(DateTime t)
+        {
+            double min = (DateTime.Now - t).TotalMinutes;
+            return min < 1 ? "maintenant" : min < 60 ? "il y a " + (int)min + " min" : t.ToString("HH:mm");
+        }
+
+        static void Join(Bubble b, NotifItem n)
+        {
+            b.All.Add(n);
+            b.Item = n;
+            Fill(b, n);
+            b.Under.Visibility = Visibility.Visible;
+            var words = b.Words;
+            words.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.15, 1, TimeSpan.FromMilliseconds(260)));
+            b.Life.Stop();
+            if (!b.Hover) b.Life.Start();
+            UiSound.Play("notify");
+        }
+
+        /// <summary>Icône de l'appli, chargée à part (COM du shell).</summary>
+        static void LoadIcon(Window win, Image icon, string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) { icon.Visibility = Visibility.Collapsed; return; }
+            var ui = win.Dispatcher;
+            var t = new Thread(delegate ()
             {
-                var ui = win.Dispatcher;
-                var t = new Thread(delegate ()
-                {
-                    try
-                    {
-                        var img = StartApps.LoadIcon(n.AppId, 96);
-                        if (img != null) ui.BeginInvoke(new Action(delegate { icon.Source = img; }));
-                    }
-                    catch { }
-                });
-                t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
+                ImageSource img = null;
+                try { img = StartApps.LoadIcon(appId, 96); } catch { }
+                ui.BeginInvoke(new Action(delegate { if (img != null) icon.Source = img; else icon.Visibility = Visibility.Collapsed; }));
+            });
+            t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
+        }
+
+        /// <summary>Clic : l'appli passe devant (ou s'ouvre), et ses notifications sont considérées comme lues.</summary>
+        static void OpenApp(Bubble b)
+        {
+            var n = b.Item;
+            foreach (var i in b.All) Notifs.Remove(i.Id);
+            GoTo(n);
+        }
+
+        /// <summary>Amène l'appli d'une notification au premier plan, ou la lance.</summary>
+        public static void GoTo(NotifItem n)
+        {
+            try
+            {
+                var w = WindowTracker.GetWindows().FirstOrDefault(o => string.Equals(WindowTracker.FriendlyName(o.ExePath, o.Title), n.App, StringComparison.OrdinalIgnoreCase));
+                if (w != null) { WindowTracker.Activate(w.Handle); return; }
             }
+            catch (Exception ex) { Log.Write("Ouverture depuis une notification : " + ex.Message); }
+            if (!string.IsNullOrEmpty(n.AppId)) StartApps.Launch(new StartApp { Name = n.App, Id = n.AppId });
+        }
+
+        static Bubble Open(UIElement content, bool dark, double seconds, NotifItem n)
+        {
+            return Open(new Bubble(), content, dark, seconds, n);
         }
 
         /// <summary>Ouvre une bulle autour d'un contenu quelconque, sous celles qui sont déjà là.</summary>
-        static Bubble Open(UIElement content, bool dark, double seconds, NotifItem n)
+        static Bubble Open(Bubble b, UIElement content, bool dark, double seconds, NotifItem n)
         {
-            var slide = new TranslateTransform(60, 0);
+            var radius = new CornerRadius(20);
+            var top = dark ? Color.FromArgb(240, 50, 50, 54) : Color.FromArgb(244, 253, 253, 254);
+            var bottom = dark ? Color.FromArgb(240, 38, 38, 42) : Color.FromArgb(244, 244, 244, 247);
+            var line = new SolidColorBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(24, 0, 0, 0));
+
+            // L'ombre est à part et gardée en image : la carte peut glisser sans être recalculée à chaque pas.
+            var shade = new Border
+            {
+                CornerRadius = radius, Background = new SolidColorBrush(Color.FromArgb(255, bottom.R, bottom.G, bottom.B)), Margin = new Thickness(1), IsHitTestVisible = false,
+                Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = dark ? .42 : .22 }, CacheMode = new BitmapCache()
+            };
+            // Le bord d'une seconde carte qui dépasse dessous, quand l'appli a plusieurs messages.
+            b.Under = new Border
+            {
+                CornerRadius = radius, Margin = new Thickness(14, 20, 14, -6), Background = new SolidColorBrush(Color.FromArgb(200, bottom.R, bottom.G, bottom.B)),
+                BorderBrush = line, BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, IsHitTestVisible = false
+            };
             var card = new Border
             {
-                Width = BubbleW, Margin = new Thickness(18, 10, 18, 18), Padding = new Thickness(14, 12, 16, 14), CornerRadius = new CornerRadius(18),
-                Background = new LinearGradientBrush(
-                    dark ? Color.FromArgb(226, 46, 48, 60) : Color.FromArgb(232, 252, 252, 255),
-                    dark ? Color.FromArgb(226, 30, 31, 40) : Color.FromArgb(232, 240, 241, 246), 90),
-                BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(52, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0)), BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = .32 },
-                Child = content, RenderTransform = slide, Opacity = 0, Cursor = System.Windows.Input.Cursors.Hand
+                Padding = new Thickness(14, 13, 16, 14), CornerRadius = radius, Background = new LinearGradientBrush(top, bottom, 90),
+                BorderBrush = line, BorderThickness = new Thickness(1), Child = content, Cursor = System.Windows.Input.Cursors.Hand
             };
-            TextOptions.SetTextFormattingMode(card, TextFormattingMode.Display);
+            var cross = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(-7, -7, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Background = new SolidColorBrush(dark ? Color.FromRgb(92, 92, 98) : Color.FromRgb(255, 255, 255)), BorderBrush = line, BorderThickness = new Thickness(1),
+                Opacity = 0, IsHitTestVisible = false, Cursor = System.Windows.Input.Cursors.Hand,
+                Child = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = new SolidColorBrush(dark ? Colors.White : Color.FromRgb(70, 70, 76)), StrokeThickness = 1.6,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            var slide = new TranslateTransform(BubbleW, 0);
+            var root = new Grid { Width = BubbleW, Margin = new Thickness(18, 10, 18, 18), RenderTransform = slide, Opacity = 0 };
+            root.Children.Add(b.Under); root.Children.Add(shade); root.Children.Add(card); root.Children.Add(cross);
+            TextOptions.SetTextFormattingMode(root, TextFormattingMode.Display);
 
             var win = new Window
             {
                 WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize,
                 ShowInTaskbar = false, Topmost = true, ShowActivated = false, Focusable = false, SizeToContent = SizeToContent.WidthAndHeight,
-                Content = card, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), Title = "Galet — notification", Left = -30000, Top = -30000
+                Content = root, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), Title = "Galet — notification", Left = -30000, Top = -30000
             };
-            var b = new Bubble { Win = win, Item = n };
+            b.Win = win; b.Item = n; b.Root = root; b.Slide = slide;
             win.SourceInitialized += delegate
             {
                 var h = new WindowInteropHelper(win).Handle;
@@ -187,15 +280,62 @@ namespace Galet
                 win.Left = wa.Right - win.ActualWidth - Edge + 18;
                 b.Y = wa.Top + Edge - 10 + shown.Where(o => o != b && !o.Closing).Sum(o => o.Win.ActualHeight - 28 + Gap);
                 win.Top = b.Y;
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(60, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
-                card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+                slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(120, 0, TimeSpan.FromMilliseconds(460)) { EasingFunction = new BackEase { Amplitude = .22, EasingMode = EasingMode.EaseOut } });
+                root.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
             };
+            win.SizeChanged += delegate { if (win.IsLoaded && !b.Closing) Restack(); };
+
             b.Life = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
             b.Life.Tick += delegate { Dismiss(b); };
-            card.MouseEnter += delegate { b.Life.Stop(); };
-            card.MouseLeave += delegate { if (!b.Closing) b.Life.Start(); };
-            card.MouseLeftButtonUp += delegate { Dismiss(b); };
+            root.MouseEnter += delegate
+            {
+                b.Hover = true; b.Life.Stop();
+                cross.IsHitTestVisible = true;
+                cross.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(120)));
+            };
+            root.MouseLeave += delegate
+            {
+                b.Hover = false; if (!b.Closing) b.Life.Start();
+                cross.IsHitTestVisible = false;
+                cross.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(120)));
+            };
+            cross.MouseLeftButtonUp += delegate (object s, System.Windows.Input.MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                if (b.Closing) return;
+                if (b.All != null) foreach (var i in b.All) Notifs.Remove(i.Id);
+                Dismiss(b);
+            };
+
+            // Glisser vers la droite pour ranger, simple clic pour ouvrir l'appli.
+            double from = 0; bool down = false, moved = false;
+            card.MouseLeftButtonDown += delegate (object s, System.Windows.Input.MouseButtonEventArgs e)
+            {
+                if (b.Closing) return;
+                down = true; moved = false; from = e.GetPosition(win).X;
+                card.CaptureMouse();
+            };
+            card.MouseMove += delegate (object s, System.Windows.Input.MouseEventArgs e)
+            {
+                if (!down || b.Closing) return;
+                double x = e.GetPosition(win).X - from;
+                if (!moved && Math.Abs(x) < 6) return;
+                moved = true;
+                slide.BeginAnimation(TranslateTransform.XProperty, null);
+                slide.X = x > 0 ? x : x / 6;       // vers la gauche, ça résiste
+            };
+            card.LostMouseCapture += delegate { if (down && moved && !b.Closing) Drop(b); down = false; };
+            card.MouseLeftButtonUp += delegate
+            {
+                if (!down) return;
+                bool drag = moved;
+                if (!drag) down = false;
+                card.ReleaseMouseCapture();        // après un glissement, la suite se fait dans LostMouseCapture
+                if (drag || b.Closing) return;
+                if (b.All != null) OpenApp(b);
+                Dismiss(b);
+            };
+
             shown.Add(b);
             win.Show();
             b.Life.Start();
@@ -203,12 +343,19 @@ namespace Galet
             return b;
         }
 
+        /// <summary>Lâchée assez loin, la bulle part ; sinon elle revient en place.</summary>
+        static void Drop(Bubble b)
+        {
+            if (b.Slide.X > 80) { Dismiss(b); return; }
+            b.Slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(b.Slide.X, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new BackEase { Amplitude = .3, EasingMode = EasingMode.EaseOut } });
+        }
+
         /// <summary>Une question avec une image et des boutons. Chaque bouton ferme la bulle puis fait son travail.</summary>
         public static void Ask(string title, string text, ImageSource picture, double seconds, params KeyValuePair<string, Action>[] buttons)
         {
             bool dark = true;
             Color accent = Color.FromRgb(235, 235, 235);
-            try { dark = (Shell.Cfg.Theme ?? "auto") != "light"; accent = Accent.Get(Shell.Cfg.AccentColor, dark); } catch { }
+            try { dark = Dark; accent = Accent.Get(Shell.Cfg.AccentColor, dark); } catch { }
             var ink = dark ? Color.FromRgb(244, 244, 248) : Color.FromRgb(26, 26, 32);
             double lum = (accent.R * .299 + accent.G * .587 + accent.B * .114) / 255;
 
@@ -251,8 +398,7 @@ namespace Galet
             if (b.Closing) return;
             b.Closing = true;
             b.Life.Stop();
-            var card = (Border)b.Win.Content;
-            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220));
             fade.Completed += delegate
             {
                 try { b.Win.Close(); } catch { }
@@ -260,8 +406,8 @@ namespace Galet
                 Restack();
                 Pump();
             };
-            ((TranslateTransform)card.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(40, TimeSpan.FromMilliseconds(180)));
-            card.BeginAnimation(UIElement.OpacityProperty, fade);
+            b.Slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(b.Slide.X, Math.Max(b.Slide.X, 0) + 140, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
+            b.Root.BeginAnimation(UIElement.OpacityProperty, fade);
         }
 
         /// <summary>Une bulle est partie : celles du dessous remontent en douceur.</summary>
@@ -272,7 +418,7 @@ namespace Galet
             {
                 if (Math.Abs(b.Y - y) > 0.5)
                 {
-                    b.Win.BeginAnimation(Window.TopProperty, new DoubleAnimation(b.Win.Top, y, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    b.Win.BeginAnimation(Window.TopProperty, new DoubleAnimation(b.Win.Top, y, TimeSpan.FromMilliseconds(280)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
                     b.Y = y;
                 }
                 y += b.Win.ActualHeight - 28 + Gap;

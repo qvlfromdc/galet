@@ -399,7 +399,7 @@ namespace Galet
             dock.Live = currentPage == "Dock" && !picking;
 
             s.Layer.Children.Clear();
-            if (currentPage == "Widgets") DrawDesktop(s, real * 1.3, dockH, accent, dark);
+            if (currentPage == "Widgets") { DrawDesktop(s, real * 1.3, dockH, accent, dark); DrawIsland(s, real * 1.3, accent); }
             if (pageOnStage != currentPage)
             {
                 pageOnStage = currentPage;
@@ -516,22 +516,24 @@ namespace Galet
                 Put(L, tile, x, y);
             }
 
-            var list = new List<string[]>();
-            if (cfg.WidgetWeather) list.Add(new[] { "weather", "", string.IsNullOrEmpty(cfg.WeatherCity) ? "Météo" : cfg.WeatherCity });
-            if (cfg.WidgetSystem) list.Add(new[] { "system", "", "Processeur" });
-            if (cfg.WidgetNetwork) list.Add(new[] { "network", "", "Réseau" });
-            if (cfg.WidgetDevices) list.Add(new[] { "devices", "", "Batteries" });
+            var list = new List<string>();
+            if (cfg.WidgetWeather) list.Add("weather");
+            if (cfg.WidgetSystem) list.Add("system");
+            if (cfg.WidgetNetwork) list.Add("network");
+            if (cfg.WidgetDevices) list.Add("devices");
             if (list.Count == 0) return;
-            if (cfg.WidgetLayout == "free") k = px;
-            double z = k * Math.Max(0.7, Math.Min(1.5, cfg.WidgetScale)), cw = 250 * z, ch = 96 * z, gap = cfg.WidgetSpacing * k;
-            double total = list.Count * ch + (list.Count - 1) * gap, m = 24 * k, free = h - dockH - m * 2;
+            if (cfg.WidgetLayout == "free") k = px * Monitors.Scale(s.Mon);
+            double z = k * Math.Max(0.7, Math.Min(1.5, cfg.WidgetScale)), gap = cfg.WidgetSpacing * k, m = 24 * k, free = h - dockH - m * 2;
+            if (cfg.WidgetLayout != "free") z = Math.Min(z, (free - (list.Count - 1) * gap) / (list.Count * 150)); // toute la colonne tient au-dessus du dock
+            if (z <= 0) return;
+            double cw = 300 * z, ch = 150 * z, total = list.Count * ch + (list.Count - 1) * gap;
             double y0 = cfg.WidgetVAlign == "center" ? m + (free - total) / 2 : cfg.WidgetVAlign == "bottom" ? m + free - total : m;
             double x0 = cfg.WidgetSide == "left" ? m + 96 * k : w - m - cw;
             for (int i = 0; i < list.Count; i++)
             {
                 double x = x0, y = Math.Max(m, y0) + i * (ch + gap);
                 string saved;
-                if (cfg.WidgetLayout == "free" && cfg.WidgetPositions.TryGetValue(list[i][0], out saved))
+                if (cfg.WidgetLayout == "free" && cfg.WidgetPositions.TryGetValue(list[i], out saved))
                 {
                     var p = saved.Split(',');
                     int sx, sy;
@@ -542,33 +544,149 @@ namespace Galet
             }
         }
 
-        FrameworkElement WidgetCard(ScreenView s, string[] d, Rect r, double z, Color accent, bool dark)
+        // ---- Les widgets de l'aperçu : même dessin que les vrais (src\Widgets.cs), valeurs d'exemple
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MemInfo { public uint Size, Load; public ulong Total, Free, P1, P2, P3, P4, P5; }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemInfo m);
+
+        FrameworkElement WidgetCard(ScreenView s, string id, Rect r, double z, Color accent, bool dark)
         {
             string style = string.IsNullOrEmpty(cfg.WidgetStyle) ? "actuel" : cfg.WidgetStyle;
             bool light = style == "actuel" && !dark, term = style == "terminal";
-            Func<byte, Brush> ink = a => new SolidColorBrush(light ? Color.FromArgb(a, 22, 22, 28) : Color.FromArgb(a, 245, 245, 250));
-            var card = new Grid { Width = r.Width, Height = r.Height };
+            Func<byte, Brush> ink = a => { var b = new SolidColorBrush(light ? Color.FromArgb(a, 22, 22, 28) : Color.FromArgb(a, 245, 245, 250)); b.Freeze(); return b; };
+            var root = new Grid { Width = r.Width, Height = r.Height };
             if (style != "nu")
             {
                 double rad = (term ? 6 : 20) * z;
-                card.Children.Add(new Border { CornerRadius = new CornerRadius(rad), Background = Frost(s, r) });
-                card.Children.Add(new Border
+                root.Children.Add(new Border { CornerRadius = new CornerRadius(rad), Background = Frost(s, r) });
+                root.Children.Add(new Border
                 {
                     CornerRadius = new CornerRadius(rad), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
                     Background = new SolidColorBrush(style == "verre" ? Color.FromArgb(46, 255, 255, 255) : term ? Color.FromArgb(165, 10, 12, 20) : dark ? Color.FromArgb(120, 14, 14, 22) : Color.FromArgb(130, 255, 255, 255))
                 });
             }
-            var g = Glyph(d[1], 30 * z, term ? new SolidColorBrush(accent) : ink(255));
-            g.Margin = new Thickness(20 * z, 0, 0, 0); g.HorizontalAlignment = HorizontalAlignment.Left;
-            card.Children.Add(g);
-            var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(66 * z, 0, 18 * z, 0) };
-            t.Children.Add(new TextBlock { Text = d[2], FontSize = Math.Max(8.5, 16 * z), FontWeight = FontWeights.SemiBold, Foreground = ink(255), TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = term ? new FontFamily("Cascadia Mono, Consolas") : Look.Text });
-            var rail = new Grid { Height = 5 * z, Margin = new Thickness(0, 9 * z, 0, 0) };
-            rail.Children.Add(new Border { CornerRadius = new CornerRadius(2.5 * z), Background = ink(45) });
-            rail.Children.Add(new Border { CornerRadius = new CornerRadius(2.5 * z), Background = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Left, Width = 78 * z });
-            t.Children.Add(rail);
-            card.Children.Add(t);
-            return card;
+            Brush full = ink(255), sub = ink(170), track = ink(38), acc = new SolidColorBrush(accent);
+            var face = term ? new FontFamily("Cascadia Mono, Consolas") : Look.Text;
+            var display = term ? face : new FontFamily("Segoe UI Variable Display, Segoe UI");
+            Func<string, double, Brush, bool, TextBlock> text = (v, size, b, bold) => new TextBlock { Text = v, FontSize = size, Foreground = b, FontFamily = face, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Func<string, string, string, Grid> head = (g, label, value) =>
+            {
+                var line = new Grid();
+                var l = new StackPanel { Orientation = Orientation.Horizontal };
+                var pic = Glyph(g, 14, sub); pic.Margin = new Thickness(0, 0, 8, 0);
+                l.Children.Add(pic); l.Children.Add(text(label, 14, full, true));
+                var v = text(value, 14, sub, false); v.HorizontalAlignment = HorizontalAlignment.Right;
+                line.Children.Add(l); line.Children.Add(v);
+                return line;
+            };
+            Func<double, FrameworkElement> bar = part =>
+            {
+                var rail = new Grid { Height = 6, Margin = new Thickness(0, 8, 0, 0) };
+                rail.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = track });
+                rail.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = acc, HorizontalAlignment = HorizontalAlignment.Left, Width = 260 * Math.Max(0, Math.Min(1, part)) });
+                return rail;
+            };
+
+            FrameworkElement body;
+            if (id == "weather")
+            {
+                var g = new Grid();
+                var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                left.Children.Add(text(string.IsNullOrEmpty(cfg.WeatherCity) ? "Météo" : cfg.WeatherCity, 14, sub, true));
+                left.Children.Add(new TextBlock { Text = "18°", FontFamily = display, FontSize = 52, FontWeight = FontWeights.Light, Foreground = full, Margin = new Thickness(0, -4, 0, -4) });
+                left.Children.Add(text("Peu nuageux", 13.5, full, false));
+                left.Children.Add(text("Max. 21°  ·  Min. 12°", 12.5, sub, false));
+                var sky = Glyph("\uE753", 54, full); sky.HorizontalAlignment = HorizontalAlignment.Right; sky.Margin = new Thickness(0, 0, 6, 0);
+                g.Children.Add(left); g.Children.Add(sky);
+                body = g;
+            }
+            else if (id == "system")
+            {
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(head("\uE950", "Processeur", "23 %")); sp.Children.Add(bar(.23));
+                var m = new MemInfo { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(MemInfo)) };
+                GlobalMemoryStatusEx(ref m);
+                double total = m.Total / 1073741824.0, used = (m.Total - m.Free) / 1073741824.0;
+                var ram = head("\uE964", "Mémoire", used.ToString("0.0") + " / " + total.ToString("0") + " Go"); ram.Margin = new Thickness(0, 16, 0, 0);
+                sp.Children.Add(ram); sp.Children.Add(bar(total > 0 ? used / total : 0));
+                body = sp;
+            }
+            else if (id == "network")
+            {
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(head("\uE701", "Réseau", "Ping 14 ms"));
+                var speeds = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 4) };
+                foreach (var d in new[] { new[] { "\uE896", "48", "Mb/s" }, new[] { "\uE898", "6.2", "Mb/s" } })
+                {
+                    var p = new StackPanel { Orientation = Orientation.Horizontal };
+                    var arrow = Glyph(d[0], 14, d[1] == "48" ? acc : sub); arrow.Margin = new Thickness(0, 4, 6, 0);
+                    p.Children.Add(arrow);
+                    p.Children.Add(new TextBlock { Text = d[1], FontFamily = display, FontSize = 28, FontWeight = FontWeights.Light, Foreground = full });
+                    var u = text(d[2], 12, sub, false); u.VerticalAlignment = VerticalAlignment.Bottom; u.Margin = new Thickness(5, 0, 0, 6);
+                    p.Children.Add(u);
+                    speeds.Children.Add(p);
+                }
+                sp.Children.Add(speeds);
+                var line = new PointCollection(); var area = new PointCollection { new Point(0, 34) };
+                for (int i = 0; i < 40; i++)
+                {
+                    var p = new Point(i * 260 / 39.0, 18 - 8 * Math.Sin(i * .42) - 5 * Math.Sin(i * .97 + 1));
+                    line.Add(p); area.Add(p);
+                }
+                area.Add(new Point(260, 34));
+                var graph = new Canvas { Width = 260, Height = 34, ClipToBounds = true };
+                graph.Children.Add(new System.Windows.Shapes.Polygon { Points = area, Fill = new SolidColorBrush(Color.FromArgb(60, accent.R, accent.G, accent.B)) });
+                graph.Children.Add(new System.Windows.Shapes.Polyline { Points = line, Stroke = acc, StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round });
+                sp.Children.Add(graph);
+                body = sp;
+            }
+            else
+            {
+                var rings = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, VerticalAlignment = VerticalAlignment.Center };
+                foreach (var d in new[] { new[] { "\uE7F6", "82", "Casque" }, new[] { "\uE962", "64", "Souris" }, new[] { "\uE765", "95", "Clavier" } })
+                {
+                    double pct = double.Parse(d[1]), c = 27, rr = 24.5, a = pct / 100 * 2 * Math.PI;
+                    var g = new Grid { Width = 54, Height = 54, HorizontalAlignment = HorizontalAlignment.Center };
+                    g.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = track, StrokeThickness = 5 });
+                    var fig = new PathFigure { StartPoint = new Point(c, c - rr) };
+                    fig.Segments.Add(new ArcSegment(new Point(c + rr * Math.Sin(a), c - rr * Math.Cos(a)), new Size(rr, rr), 0, pct > 50, SweepDirection.Clockwise, true));
+                    var geo = new PathGeometry(); geo.Figures.Add(fig);
+                    g.Children.Add(new System.Windows.Shapes.Path { Data = geo, Stroke = acc, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+                    var pic = Glyph(d[0], 20, full); pic.HorizontalAlignment = HorizontalAlignment.Center;
+                    g.Children.Add(pic);
+                    var col = new StackPanel();
+                    col.Children.Add(g);
+                    var v = text(d[1] + " %", 13, full, true); v.HorizontalAlignment = HorizontalAlignment.Center; v.Margin = new Thickness(0, 5, 0, 0);
+                    var n = text(d[2], 11, sub, false); n.HorizontalAlignment = HorizontalAlignment.Center;
+                    col.Children.Add(v); col.Children.Add(n);
+                    rings.Children.Add(col);
+                }
+                body = rings;
+            }
+            body.Margin = new Thickness(20, 16, 20, 16);
+            root.Children.Add(new Grid { Width = 300, Height = 150, LayoutTransform = new ScaleTransform(z, z), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Children = { body } });
+            return root;
+        }
+
+        /// <summary>L'encoche telle qu'elle sera : forme, taille et largeur choisies, avec un morceau en cours.</summary>
+        void DrawIsland(ScreenView s, double k, Color accent)
+        {
+            if (!cfg.Island) return;
+            double z = k * Math.Max(.7, Math.Min(1.6, cfg.IslandSize <= 0 ? 1 : cfg.IslandSize)), wide = Math.Max(.7, Math.Min(1.6, cfg.IslandWidth <= 0 ? 1 : cfg.IslandWidth));
+            double w = 190 * wide, h = 32, ear = 9;
+            bool floating = cfg.IslandShape == "pilule";
+            var g = new Grid { Width = w + ear * 2, Height = h, LayoutTransform = new ScaleTransform(z, z) };
+            Geometry geo = floating ? new RectangleGeometry(new Rect(ear, 0, w, h), h / 2, h / 2)
+                : Geometry.Parse(string.Format(System.Globalization.CultureInfo.InvariantCulture, "M0,0 L{0},0 C{1},0 {2},3.6 {2},9 L{2},16 C{2},25.6 {3},32 {4},32 L25,32 C15.4,32 9,25.6 9,16 L9,9 C9,3.6 5.4,0 0,0 Z", w + 18, w + 12.6, w + 9, w + 2.6, w - 7));
+            g.Children.Add(new System.Windows.Shapes.Path { Data = geo, Fill = Brushes.Black });
+            var art = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(ear + 8, 0, 0, 0), Background = new SolidColorBrush(Color.FromRgb(58, 58, 62)) };
+            var note = Glyph("\uE8D6", 11, Brushes.White); note.HorizontalAlignment = HorizontalAlignment.Center; art.Child = note;
+            g.Children.Add(art);
+            var wave = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, ear + 11, 0) };
+            foreach (double v in new[] { 7.0, 14, 9, 16, 11, 6 }) wave.Children.Add(new Border { Width = 2.8, Height = v, CornerRadius = new CornerRadius(1.4), Background = Brushes.White, Margin = new Thickness(1, 0, 1, 0), VerticalAlignment = VerticalAlignment.Center });
+            g.Children.Add(wave);
+            Put(s.Layer, g, (s.Place.Width - (w + ear * 2) * z) / 2, floating ? 8 * z : 0);
         }
     }
 }

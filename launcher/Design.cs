@@ -33,8 +33,10 @@ namespace Galet
             { "Panel",       "#FFFFFF", "#1C1D1F", "#12385A" },   // panneau de réglages
             { "Pop",         "#FFFFFF", "#27272B", "#174368" },   // menus, dialogues
             { "Ink",         "#1C1D1F", "#ECEBE8", "#FFF3EA" },
-            { "SubInk",      "#6A6965", "#A0A0A9", "#B4CEE2" },
+            { "SubInk",      "#5C5B57", "#B4B4BC", "#B4CEE2" },
             { "Faint",       "#9C9C97", "#74747D", "#8FB2CC" },
+            { "CardBg",        "#F5F5F2", "#242528", "#174368" },   // cartes de réglages
+            { "TileBg",        "#FFFFFF", "#303136", "#1F5078" },   // grandes touches éteintes
             { "Line",        "#EBEBE8", "#2E2E33", "#24527A" },
             { "Control",     "#EDEDEA", "#2E2E33", "#1F5078" },
             { "ControlHover","#E3E3DF", "#3A3A40", "#2A628F" },
@@ -154,8 +156,8 @@ namespace Galet
             return @"
 <Style x:Key='" + key + @"' TargetType='Button'>
   <Setter Property='Foreground' Value='{DynamicResource " + ink + @"}'/><Setter Property='Background' Value='" + (bg == null ? "Transparent" : "{DynamicResource " + bg + "}") + @"'/>
-  <Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='13.5'/><Setter Property='FontWeight' Value='SemiBold'/>
-  <Setter Property='Height' Value='36'/><Setter Property='Padding' Value='16,0'/><Setter Property='VerticalAlignment' Value='Center'/>
+  <Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='14.5'/><Setter Property='FontWeight' Value='SemiBold'/>
+  <Setter Property='Height' Value='40'/><Setter Property='Padding' Value='16,0'/><Setter Property='VerticalAlignment' Value='Center'/>
   <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/>" + extra + @"
   <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
     <Grid x:Name='G' RenderTransformOrigin='0.5,0.5'><Grid.RenderTransform><ScaleTransform x:Name='S'/></Grid.RenderTransform>
@@ -177,13 +179,13 @@ namespace Galet
 
 <Style x:Key='FocusNav'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Rectangle Margin='1' RadiusX='14' RadiusY='14' StrokeThickness='2' Stroke='{DynamicResource NavInk}'/></ControlTemplate></Setter.Value></Setter></Style>
 
-<Style x:Key='Title' TargetType='TextBlock'><Setter Property='FontFamily' Value='Segoe UI Variable Display, Segoe UI'/><Setter Property='FontSize' Value='26'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='{DynamicResource Ink}'/></Style>
+<Style x:Key='Title' TargetType='TextBlock'><Setter Property='FontFamily' Value='Segoe UI Variable Display, Segoe UI'/><Setter Property='FontSize' Value='30'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='{DynamicResource Ink}'/></Style>
 <Style x:Key='Section' TargetType='TextBlock'><Setter Property='FontSize' Value='13'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='Margin' Value='0,30,0,11'/></Style>
-<Style x:Key='RowTitle' TargetType='TextBlock'><Setter Property='FontSize' Value='14'/><Setter Property='Foreground' Value='{DynamicResource Ink}'/><Setter Property='TextWrapping' Value='Wrap'/></Style>
-<Style x:Key='RowSub' TargetType='TextBlock'><Setter Property='FontSize' Value='12.5'/><Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='Margin' Value='0,3,0,0'/><Setter Property='TextWrapping' Value='Wrap'/><Setter Property='LineHeight' Value='17'/></Style>
-<Style x:Key='Value' TargetType='TextBlock'><Setter Property='FontSize' Value='13.5'/><Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='Typography.NumeralAlignment' Value='Tabular'/><Setter Property='VerticalAlignment' Value='Center'/></Style>
+<Style x:Key='RowTitle' TargetType='TextBlock'><Setter Property='FontSize' Value='16'/><Setter Property='Foreground' Value='{DynamicResource Ink}'/><Setter Property='TextWrapping' Value='Wrap'/></Style>
+<Style x:Key='RowSub' TargetType='TextBlock'><Setter Property='FontSize' Value='14'/><Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='Margin' Value='0,3,0,0'/><Setter Property='TextWrapping' Value='Wrap'/><Setter Property='LineHeight' Value='19'/></Style>
+<Style x:Key='Value' TargetType='TextBlock'><Setter Property='FontSize' Value='15'/><Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='Typography.NumeralAlignment' Value='Tabular'/><Setter Property='VerticalAlignment' Value='Center'/></Style>
 <Style x:Key='Glyph' TargetType='TextBlock'><Setter Property='FontFamily' Value='Segoe Fluent Icons, Segoe MDL2 Assets'/><Setter Property='FontSize' Value='15'/><Setter Property='VerticalAlignment' Value='Center'/></Style>
-<Style x:Key='Row' TargetType='Border'><Setter Property='BorderBrush' Value='{DynamicResource Line}'/><Setter Property='BorderThickness' Value='0,1,0,0'/><Setter Property='Padding' Value='0,14'/></Style>
+<Style x:Key='Row' TargetType='Border'><Setter Property='BorderBrush' Value='{DynamicResource Line}'/><Setter Property='BorderThickness' Value='0,1,0,0'/><Setter Property='Padding' Value='0,17'/></Style>
 " + Button("Btn", "10", "Control", "ControlHover", "Ink", "")
   + Button("PrimaryBtn", "10", "Fill", "FillHover", "OnFill", "")
   + Button("DangerBtn", "10", "Control", "ControlHover", "Danger", "")
@@ -209,11 +211,11 @@ namespace Galet
     </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 
-<Style x:Key='SegBox' TargetType='Border'><Setter Property='CornerRadius' Value='10'/><Setter Property='Padding' Value='3'/><Setter Property='Height' Value='36'/><Setter Property='Background' Value='{DynamicResource Control}'/><Setter Property='VerticalAlignment' Value='Center'/><Setter Property='Tag' Value='seg'/></Style>
+<Style x:Key='SegBox' TargetType='Border'><Setter Property='CornerRadius' Value='10'/><Setter Property='Padding' Value='3'/><Setter Property='Height' Value='42'/><Setter Property='Background' Value='{DynamicResource Control}'/><Setter Property='VerticalAlignment' Value='Center'/><Setter Property='Tag' Value='seg'/></Style>
 <Style x:Key='SegThumb' TargetType='Border'><Setter Property='CornerRadius' Value='7.5'/><Setter Property='Background' Value='{DynamicResource Thumb}'/><Setter Property='HorizontalAlignment' Value='Left'/><Setter Property='Width' Value='0'/>
   <Setter Property='Effect'><Setter.Value><DropShadowEffect BlurRadius='5' ShadowDepth='1' Direction='270' Opacity='0.13'/></Setter.Value></Setter></Style>
 <Style x:Key='Seg' TargetType='RadioButton'>
-  <Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='FontSize' Value='13'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/>
+  <Setter Property='Foreground' Value='{DynamicResource SubInk}'/><Setter Property='FontSize' Value='14'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/>
   <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RadioButton'>
     <Border Background='Transparent' Padding='{TemplateBinding Padding}'>
       <Grid>
@@ -237,32 +239,59 @@ namespace Galet
     </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 
+<Style x:Key='Card' TargetType='Border'><Setter Property='Background' Value='{DynamicResource CardBg}'/><Setter Property='CornerRadius' Value='18'/><Setter Property='Padding' Value='18,8'/><Setter Property='Margin' Value='0,0,0,12'/></Style>
+
+<Style x:Key='Fold' TargetType='ToggleButton'>
+  <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='{DynamicResource Ink}'/>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToggleButton'>
+    <Border Background='Transparent'><StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+      <TextBlock Text='{TemplateBinding Content}' FontSize='16' FontWeight='SemiBold'/>
+      <TextBlock x:Name='V' Text='&#xE70D;' Style='{StaticResource Glyph}' FontSize='11' Foreground='{DynamicResource SubInk}' Margin='9,2,0,0' RenderTransformOrigin='0.5,0.5'><TextBlock.RenderTransform><RotateTransform x:Name='R'/></TextBlock.RenderTransform></TextBlock>
+    </StackPanel></Border>
+    <ControlTemplate.Triggers>" + When("IsChecked", Go("R", "Angle", "180", 200), Go("R", "Angle", "0", 200)) + @"
+      <Trigger Property='IsEnabled' Value='False'><Setter TargetName='V' Property='Visibility' Value='Collapsed'/></Trigger>
+    </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+
+<Style x:Key='Tile' TargetType='CheckBox'>
+  <Setter Property='Foreground' Value='{DynamicResource Ink}'/><Setter Property='FontSize' Value='15'/><Setter Property='Cursor' Value='Hand'/><Setter Property='Height' Value='92'/><Setter Property='Margin' Value='5'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
+    <Grid RenderTransformOrigin='0.5,0.5'><Grid.RenderTransform><ScaleTransform x:Name='S'/></Grid.RenderTransform>
+      <Border CornerRadius='14' Background='{DynamicResource TileBg}'/><Border x:Name='H' CornerRadius='14' Background='{DynamicResource ControlHover}' Opacity='0'/><Border x:Name='On' CornerRadius='14' Background='{DynamicResource Fill}' Opacity='0'/>
+      <TextBlock x:Name='Ic' Text='{TemplateBinding Tag}' Style='{StaticResource Glyph}' FontSize='24' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Top' Margin='15,15,0,0'/>
+      <TextBlock Text='{TemplateBinding Content}' FontWeight='SemiBold' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Bottom' Margin='15,0,8,13' TextTrimming='CharacterEllipsis'/></Grid>
+    <ControlTemplate.Triggers>" + When("IsMouseOver", Go("H", "Opacity", "0.6", 120), Go("H", "Opacity", "0", 160)) + When("IsPressed", Go("S", "ScaleX", "0.96", 80) + Go("S", "ScaleY", "0.96", 80), Go("S", "ScaleX", "1", 160) + Go("S", "ScaleY", "1", 160)) + When("IsChecked", Go("On", "Opacity", "1", 180), Go("On", "Opacity", "0", 180)) + @"
+      <Trigger Property='Tag' Value='&#xE83F;'><Setter TargetName='Ic' Property='FontSize' Value='36'/><Setter TargetName='Ic' Property='Margin' Value='10,9,0,0'/></Trigger>
+      <Trigger Property='IsChecked' Value='True'><Setter Property='Foreground' Value='{DynamicResource OnFill}'/></Trigger>
+    </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+
 <Style x:Key='Switch' TargetType='CheckBox'>
   <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='VerticalAlignment' Value='Center'/>
   <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
-    <Grid x:Name='G' Width='42' Height='25' Background='Transparent'>
-      <Border CornerRadius='12.5' Background='{DynamicResource Track}'/>
-      <Border x:Name='On' CornerRadius='12.5' Background='{DynamicResource Fill}' Opacity='0'/>
-      <Grid Width='19' Height='19' Margin='3,0,0,0' HorizontalAlignment='Left'><Grid.RenderTransform><TranslateTransform x:Name='X'/></Grid.RenderTransform>
+    <Grid x:Name='G' Width='50' Height='30' Background='Transparent'>
+      <Border CornerRadius='15' Background='{DynamicResource Track}'/>
+      <Border x:Name='On' CornerRadius='15' Background='{DynamicResource Fill}' Opacity='0'/>
+      <Grid Width='24' Height='24' Margin='3,0,0,0' HorizontalAlignment='Left'><Grid.RenderTransform><TranslateTransform x:Name='X'/></Grid.RenderTransform>
         <Ellipse Fill='White'/><Ellipse x:Name='K' Fill='{DynamicResource OnFill}' Opacity='0'/></Grid>
     </Grid>
     <ControlTemplate.Triggers>" +
-                When("IsChecked", Go("X", "X", "17", 180) + Go("On", "Opacity", "1", 180) + Go("K", "Opacity", "1", 180), Go("X", "X", "0", 180) + Go("On", "Opacity", "0", 180) + Go("K", "Opacity", "0", 180)) + @"
+                When("IsChecked", Go("X", "X", "20", 180) + Go("On", "Opacity", "1", 180) + Go("K", "Opacity", "1", 180), Go("X", "X", "0", 180) + Go("On", "Opacity", "0", 180) + Go("K", "Opacity", "0", 180)) + @"
       <Trigger Property='IsEnabled' Value='False'><Setter TargetName='G' Property='Opacity' Value='0.4'/></Trigger>
     </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 
 <Style x:Key='SldFill' TargetType='RepeatButton'><Setter Property='Focusable' Value='False'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'>
-  <Grid Background='Transparent'><Border Height='4' CornerRadius='2' Margin='0,0,-9,0' Background='{DynamicResource Fill}'/></Grid></ControlTemplate></Setter.Value></Setter></Style>
+  <Grid Background='Transparent'><Border Height='6' CornerRadius='3' Margin='0,0,-11,0' Background='{DynamicResource Fill}'/></Grid></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='SldEmpty' TargetType='RepeatButton'><Setter Property='Focusable' Value='False'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='SldThumb' TargetType='Thumb'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Thumb'>
-  <Grid Width='18' Height='18' RenderTransformOrigin='0.5,0.5'><Grid.RenderTransform><ScaleTransform x:Name='S'/></Grid.RenderTransform>
+  <Grid Width='22' Height='22' RenderTransformOrigin='0.5,0.5'><Grid.RenderTransform><ScaleTransform x:Name='S'/></Grid.RenderTransform>
     <Ellipse Fill='White'><Ellipse.Effect><DropShadowEffect BlurRadius='5' ShadowDepth='1' Direction='270' Opacity='0.32'/></Ellipse.Effect></Ellipse></Grid>
   <ControlTemplate.Triggers>" + When("IsMouseOver", Go("S", "ScaleX", "1.12", 120) + Go("S", "ScaleY", "1.12", 120), Go("S", "ScaleX", "1", 160) + Go("S", "ScaleY", "1", 160)) + @"</ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='Sld' TargetType='Slider'><Setter Property='Cursor' Value='Hand'/><Setter Property='IsMoveToPointEnabled' Value='True'/><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'>
-  <Grid x:Name='G' Height='20' Background='Transparent'>
-    <Border Height='4' CornerRadius='2' Background='{DynamicResource Track}' VerticalAlignment='Center'/>
+  <Grid x:Name='G' Height='24' Background='Transparent'>
+    <Border Height='6' CornerRadius='3' Background='{DynamicResource Track}' VerticalAlignment='Center'/>
     <Track x:Name='PART_Track'>
       <Track.DecreaseRepeatButton><RepeatButton Command='{x:Static Slider.DecreaseLarge}' Style='{StaticResource SldFill}'/></Track.DecreaseRepeatButton>
       <Track.IncreaseRepeatButton><RepeatButton Command='{x:Static Slider.IncreaseLarge}' Style='{StaticResource SldEmpty}'/></Track.IncreaseRepeatButton>

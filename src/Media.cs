@@ -28,6 +28,13 @@ namespace Galet
         public static string Artist { get; private set; }
         public static string App { get; private set; }
         public static ImageSource Cover { get; private set; }
+        /// <summary>Durée du morceau en secondes (0 : inconnue) et endroit où l'on en est.</summary>
+        public static double Length { get; private set; }
+        public static double Position { get { return IsPlaying ? Math.Min(Length, positionAt + (DateTime.UtcNow - positionRead).TotalSeconds) : positionAt; } }
+        static double positionAt;
+        static DateTime positionRead, seekHold;
+        /// <summary>Le lecteur accepte-t-il qu'on se déplace dans le morceau ?</summary>
+        public static bool CanSeek { get; private set; }
 
         /// <summary>Déclenché (sur le fil de l'interface) quand le titre, l'état ou la pochette change.</summary>
         public static event Action Changed;
@@ -113,6 +120,14 @@ namespace Galet
                 catch { }
                 if (cover == null) cover = AppIcon(s.SourceAppUserModelId);
             }
+            try
+            {
+                var line = s.GetTimelineProperties();
+                Length = line == null ? 0 : (line.EndTime - line.StartTime).TotalSeconds;
+                CanSeek = info != null && info.Controls != null && info.Controls.IsPlaybackPositionEnabled;
+                if (Length > 0 && DateTime.UtcNow > seekHold) { positionAt = (line.Position - line.StartTime).TotalSeconds; positionRead = playing ? line.LastUpdatedTime.UtcDateTime : DateTime.UtcNow; }
+            }
+            catch { Length = 0; }
             Set(Source.Windows, true, playing, title, artist, app, cover, key);
             return true;
         }
@@ -263,6 +278,25 @@ namespace Galet
         public static void Next() { Command(1); }
         public static void Previous() { Command(2); }
 
+        /// <summary>Va à cet endroit du morceau (en secondes).</summary>
+        public static async void Seek(double seconds)
+        {
+            if (Length <= 0) return;
+            seconds = Math.Max(0, Math.Min(Length - .5, seconds));
+            positionAt = seconds; positionRead = DateTime.UtcNow;
+            seekHold = DateTime.UtcNow.AddSeconds(1.6); // le lecteur met un instant à annoncer sa nouvelle position
+#if WINRT
+            try
+            {
+                var s = chosen;
+                if (s == null || source != Source.Windows) return;
+                var line = s.GetTimelineProperties();
+                await s.TryChangePlaybackPositionAsync((line.StartTime + TimeSpan.FromSeconds(seconds)).Ticks);
+            }
+            catch (Exception ex) { seekHold = DateTime.MinValue; Log.Write("Avance dans le morceau : " + ex.Message); }
+#endif
+        }
+
         static async void Command(int which)
         {
             try
@@ -300,6 +334,7 @@ namespace Galet
         {
             bool changed = available != Available || playing != IsPlaying || title != Title || artist != Artist || key != lastKey || cover != Cover;
             source = src;
+            if (src != Source.Windows) Length = 0;
             Available = available; IsPlaying = playing; Title = title; Artist = artist; App = app; Cover = cover; lastKey = key;
             if (changed && Changed != null) Changed();
         }

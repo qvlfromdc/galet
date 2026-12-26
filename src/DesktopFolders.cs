@@ -294,7 +294,8 @@ namespace Galet
             int i = 0;
             foreach (var e in f.Items.Take(9))
             {
-                var img = new Image { Width = mini, Height = mini, Source = FolderPanel.IconOf(e) };
+                var img = new Image { Width = mini, Height = mini };
+                FolderPanel.ShowIcon(img, e);
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                 Canvas.SetLeft(img, pad + (i % 3) * (mini + gap));
                 Canvas.SetTop(img, pad + (i / 3) * (mini + gap));
@@ -380,6 +381,24 @@ namespace Galet
                 { object v = k == null ? null : k.GetValue("AppsUseLightTheme"); return v is int && (int)v == 0; }
             }
             catch { return true; }
+        }
+
+        /// <summary>Met l'icône d'un raccourci dans l'image : tout de suite si elle est en mémoire, sinon dès qu'elle est lue, sans bloquer l'affichage.</summary>
+        public static void ShowIcon(Image img, FolderEntry e)
+        {
+            string path = e.Path, style = cfg.IconStyle ?? "default";
+            var accent = Accent.Get(cfg.AccentColor, IsDark());
+            var known = IconStyle.Cached(IconHelper.Cached(path), style, accent);
+            if (known != null) { img.Source = known; return; }
+            var ui = img.Dispatcher;
+            IconHelper.Worker.BeginInvoke(new Action(delegate
+            {
+                ImageSource icon = null;
+                try { icon = IconStyle.Apply(IconHelper.FromPath(path), style, accent); }
+                catch (Exception ex) { Log.Write("Icône du dossier " + path + " : " + ex.Message); }
+                if (icon == null || !icon.IsFrozen) return;
+                ui.BeginInvoke(new Action(delegate { img.Source = icon; }));
+            }));
         }
 
         public static ImageSource IconOf(FolderEntry e)

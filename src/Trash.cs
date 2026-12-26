@@ -157,7 +157,7 @@ namespace Galet
 
         FrameworkElement MakeTrash()
         {
-            var g = new Grid { Width = Slot, Height = Slot, Background = Brushes.Transparent, ToolTip = "Corbeille" };
+            var g = new Grid { Width = Slot, Height = Slot, Background = Brushes.Transparent };
             trashImage = new Image
             {
                 Width = IconSize, Height = IconSize, Stretch = Stretch.Uniform,

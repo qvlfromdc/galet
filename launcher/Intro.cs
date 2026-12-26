@@ -488,7 +488,8 @@ namespace Galet
                 : "Ton fond d'écran dessiné en caractères. Un clic la passe.";
         }
 
-        const double VideoSeconds = 6; // durée de l'ouverture en vidéo, fondu compris
+        const double VideoSeconds = 6; // durée maximale d'une ouverture en vidéo, fondu compris
+        const double OursSeconds = 3.6; // celle livrée : Windows n'en donne que la seconde ronde, ce qui couperait la fin
 
         /// <summary>La vidéo d'ouverture : celle choisie, sinon celle livrée avec l'appli. Null si une image a été choisie.</summary>
         string OpeningVideo()
@@ -518,24 +519,10 @@ namespace Galet
             };
             layer.Children.Add(video);
 
-            // Nom de l'appli : les lettres arrivent une à une sous le galet, d'abord floues puis nettes.
-            double size = Math.Max(30, Math.Min(96, host.ActualHeight * 0.092));
-            var letters = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, host.ActualHeight * 0.725, 0, 0), IsHitTestVisible = false
-            };
-            foreach (char l in "Galet")
-                letters.Children.Add(new TextBlock
-                {
-                    Text = l.ToString(), Foreground = new SolidColorBrush(Color.FromRgb(0xEC, 0xEB, 0xE8)), Opacity = 0, FontSize = size,
-                    FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.SemiBold,
-                    RenderTransform = new TranslateTransform(0, size * .38), Effect = new System.Windows.Media.Effects.BlurEffect { Radius = size * .22 }
-                });
-            layer.Children.Add(letters);
             Grid.SetColumnSpan(layer, 2);
             host.Children.Add(layer);
 
+            bool ours = Path.GetFileName(file) == "ouverture.mp4";
             bool finishing = false, playing = false;
             var started = DateTime.UtcNow;
             var watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
@@ -562,18 +549,6 @@ namespace Galet
                 playing = true;
                 Log.Write("Vidéo d'ouverture : " + video.NaturalVideoWidth + "×" + video.NaturalVideoHeight);
                 video.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(350))));
-                var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
-                for (int i = 0; i < letters.Children.Count; i++)
-                {
-                    var l = (TextBlock)letters.Children[i];
-                    var wait = TimeSpan.FromMilliseconds(3350 + i * 85); // la lumière vient de traverser le galet
-                    var take = new Duration(TimeSpan.FromMilliseconds(1100));
-                    l.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, take) { BeginTime = wait, EasingFunction = ease });
-                    l.RenderTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(size * .38, 0, take) { BeginTime = wait, EasingFunction = ease });
-                    var clear = new DoubleAnimation(size * .22, 0, take) { BeginTime = wait, EasingFunction = ease };
-                    clear.Completed += delegate { l.Effect = null; }; // texte parfaitement net une fois posé
-                    l.Effect.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, clear);
-                }
             };
             video.MediaFailed += (s, e) => { Log.Write("Vidéo d'ouverture illisible : " + e.ErrorException.Message); finish(); };
             video.MediaEnded += delegate { finish(); };
@@ -581,7 +556,7 @@ namespace Galet
             {
                 // Le fondu commence juste avant la dernière image ; une vidéo qui ne démarre pas ne bloque jamais le lanceur.
                 if (!playing) { if ((DateTime.UtcNow - started).TotalSeconds > 6) finish(); }
-                else if (video.Position.TotalSeconds >= VideoSeconds - 0.6 || (video.NaturalDuration.HasTimeSpan && video.Position.TotalSeconds >= video.NaturalDuration.TimeSpan.TotalSeconds - 0.6)) finish();
+                else if (video.Position.TotalSeconds >= (ours ? OursSeconds : VideoSeconds) - 0.6 || (!ours && video.NaturalDuration.HasTimeSpan && video.Position.TotalSeconds >= video.NaturalDuration.TimeSpan.TotalSeconds - 0.6)) finish();
             };
             layer.MouseLeftButtonDown += delegate { finish(); };
             layer.IsVisibleChanged += delegate { if (!layer.IsVisible) finish(); }; // fenêtre fermée ou cachée : plus de son

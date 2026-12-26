@@ -30,22 +30,21 @@ namespace Galet
             Cfg = GaletConfig.Load();
             if (FolderStore.Repair(Cfg)) Cfg.Save();
             try { StoredIcons.Repair(Cfg); } catch (Exception ex) { Log.Write("Icônes des raccourcis rangés : " + ex.Message); }
-            Backups.Snapshot(false);
             IconStyle.Current = Cfg.IconStyle;
-            UiSound.Configure(Cfg.SoundPack, Cfg.SoundVolume);
+            UiSound.Configure(Cfg.UiSounds ? Cfg.SoundPack : "off", Cfg.SoundVolume);
 
             if (Cfg.HideWindowsTaskbar && !Program.KeepTaskbar) WindowsTaskbar.Hide();
             else WindowsTaskbar.Restore();
 
             // Démarrage avec Windows : on (ré)écrit l'entrée à chaque lancement, avec le chemin actuel de GaletDock.exe
             // (si le dossier de Galet a été déplacé, le démarrage automatique reste valable).
-            try { if (Cfg.StartWithWindows) Startup.Enabled = true; }
+            try { Startup.Auto(); }
             catch (Exception ex) { Log.Write("Démarrage avec Windows : " + ex.Message); }
 
             Try("Musique en cours", NowPlaying.Start);
             Try("Limite Claude", ClaudeUsage.Start);
             try { Badges.Start(); } catch (Exception ex) { Log.Write("Pastilles : " + ex.Message); }
-            FullscreenWatch.Changed += delegate (IntPtr mon) { foreach (var d in docks) d.ApplyFullscreen(mon); };
+            FullscreenWatch.Changed += delegate (IntPtr mon) { foreach (var d in docks) d.ApplyFullscreen(mon); if (island != null) island.ApplyFullscreen(mon); };
             Try("Plein écran", FullscreenWatch.Start);
             // Touche Windows seule : menu de Galet (sur l'écran où se trouve la souris, sinon le premier dock).
             WinKey.Tapped += delegate
@@ -71,19 +70,22 @@ namespace Galet
                 return true;
             };
             Try("Touche Windows", WinKey.Start);
-            Try("Presse-papiers", ClipHistory.Start);
-            Try("Fenêtres calées", Snap.Start);
-            Try("Effet de réduction", Genie.Start);
-            try { WindowLook.Start(); } catch (Exception ex) { Log.Write("Allure des fenêtres : " + ex.Message); }
-            try { Bubbles.Start(); } catch (Exception ex) { Log.Write("Bulles de notification : " + ex.Message); }
-            try { WallpaperCatcher.Start(); } catch (Exception ex) { Log.Write("Fonds téléchargés : " + ex.Message); }
-            try { DesktopMenu.Start(); } catch (Exception ex) { Log.Write("Menu du bureau : " + ex.Message); }
-            try { RestScreen.Start(); } catch (Exception ex) { Log.Write("Écran de repos : " + ex.Message); }
-            RecycleBin.Apply(Cfg);
+            // Le dock d'abord ; le reste arrive ensuite, un morceau à la fois, entre deux images :
+            // rien ne fige l'animation d'arrivée.
             Try("Dock", BuildDocks);
-            Try("Widgets", BuildExtras);
-            Try("Dossiers", BuildFolders);
-            TaskProgress.Start();                                     // téléchargements affichés sur les icônes du dock
+            Soon("Widgets", BuildExtras);
+            Soon("Dossiers", BuildFolders);
+            Soon("Corbeille", delegate { RecycleBin.Apply(Cfg); });
+            Soon("Téléchargements", TaskProgress.Start);              // affichés sur les icônes du dock
+            Soon("Presse-papiers", ClipHistory.Start);
+            Soon("Fenêtres calées", Snap.Start);
+            Soon("Effet de réduction", Genie.Start);
+            Soon("Allure des fenêtres", WindowLook.Start);
+            Soon("Bulles de notification", Bubbles.Start);
+            Soon("Fonds téléchargés", WallpaperCatcher.Start);
+            Soon("Menu du bureau", DesktopMenu.Start);
+            Soon("Écran de repos", RestScreen.Start);
+            Soon("Sauvegarde", delegate { Backups.Snapshot(false); });
             // Icônes du bureau : un peu après le démarrage (l'Explorateur doit être prêt).
             var iconsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             iconsTimer.Tick += delegate { iconsTimer.Stop(); DesktopIcons.Sync(); };
@@ -143,6 +145,7 @@ namespace Galet
 
         public static void Shutdown()
         {
+            closing = true;
             Heartbeat.Stop();
             try
             {
@@ -198,13 +201,14 @@ namespace Galet
         // ------------------------------------------------------------------ Barre du haut et widgets (écran principal)
 
         static TopBar topBar;
+        static Island island;
         static WidgetManager widgetManager;
         static string extrasKey = "";
 
         static string ExtrasKeyOf()
         {
             var c = Cfg;
-            return c.ShowTopBar + "|" + c.WidgetClock + c.WidgetWeather + c.WidgetCalendar + c.WidgetSystem + c.WidgetMusic + c.WidgetNetwork + c.WidgetDevices + "|" + c.DockSize + "|" + monitorsKey +
+            return c.ShowTopBar + "|" + c.Island + "|" + c.WidgetClock + c.WidgetWeather + c.WidgetCalendar + c.WidgetSystem + c.WidgetMusic + c.WidgetNetwork + c.WidgetDevices + "|" + c.DockSize + "|" + monitorsKey +
                    "|" + c.WidgetStyle + "|" + c.WidgetScale + c.WidgetLayout + c.WidgetSide + c.WidgetVAlign + c.WidgetSpacing + c.WidgetSnap +
                    "|" + Accent.Key(c.AccentColor) + c.IconStyle + c.Theme +
                    "|" + string.Join(";", c.WidgetPositions.Select(kv => kv.Key + "=" + kv.Value).ToArray());
@@ -218,11 +222,27 @@ namespace Galet
         /// <summary>Une étape du démarrage qui échoue ne doit pas empêcher les suivantes.</summary>
         static void Try(string what, Action work) { try { work(); } catch (Exception ex) { Log.Write(what + " : " + ex); } }
 
+        static bool closing;
+
+        /// <summary>Une étape du démarrage qui peut attendre que l'écran soit dessiné. Les étapes gardent leur ordre.</summary>
+        static void Soon(string what, Action work)
+        {
+            App.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (closing) return;
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                Try(what, work);
+                if (t.ElapsedMilliseconds > 80) Log.Write("Démarrage, étape lente : " + what + " (" + t.ElapsedMilliseconds + " ms)");
+            }), DispatcherPriority.Background);
+        }
+
         static void BuildExtras()
         {
             CloseExtras();
             extrasKey = ExtrasKeyOf();
             var primary = Monitors.All()[0];
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            long islandMs = 0;
             try
             {
                 if (Cfg.ShowTopBar) { topBar = new TopBar(App, primary); topBar.Start(); }
@@ -230,10 +250,17 @@ namespace Galet
             catch (Exception ex) { Log.Write("Barre du haut : " + ex); }
             try
             {
+                if (Cfg.Island) { island = new Island(primary); island.Start(); island.ApplyFullscreen(FullscreenWatch.Monitor); }
+            }
+            catch (Exception ex) { Log.Write("Encoche : " + ex); }
+            islandMs = t.ElapsedMilliseconds;
+            try
+            {
                 widgetManager = new WidgetManager(primary);
                 widgetManager.Start();
             }
             catch (Exception ex) { Log.Write("Widgets : " + ex); }
+            if (t.ElapsedMilliseconds > 80) Log.Write("Encoche " + islandMs + " ms, widgets " + (t.ElapsedMilliseconds - islandMs) + " ms");
         }
 
         static DesktopFolderManager folders;
@@ -272,6 +299,7 @@ namespace Galet
         static void CloseExtras()
         {
             if (topBar != null) { topBar.Close(); topBar = null; }
+            if (island != null) { island.Close(); island = null; }
             if (widgetManager != null) { widgetManager.Close(); widgetManager = null; }
         }
 
@@ -322,7 +350,7 @@ namespace Galet
             IconStyle.Current = Cfg.IconStyle;
             lookKey = Accent.Key(Cfg.AccentColor) + "|" + Cfg.IconStyle;
             Snap.Apply();
-            UiSound.Configure(Cfg.SoundPack, Cfg.SoundVolume);
+            UiSound.Configure(Cfg.UiSounds ? Cfg.SoundPack : "off", Cfg.SoundVolume);
             Genie.Apply();
             WindowLook.Apply(); Bubbles.Apply(); DesktopMenu.Apply(); RestScreen.SyncLockImage();
             RecycleBin.Apply(Cfg);
@@ -330,7 +358,7 @@ namespace Galet
 
             if (Cfg.HideWindowsTaskbar && !Program.KeepTaskbar) WindowsTaskbar.Hide();
             else WindowsTaskbar.Restore();
-            try { Startup.Enabled = Cfg.StartWithWindows; } catch { }
+            try { Startup.Auto(); } catch { }
 
             string want = Cfg.AnimatedWallpaper;
             if (string.IsNullOrEmpty(want))
@@ -348,6 +376,7 @@ namespace Galet
             if (moved) BuildExtras();                              // barre du haut / widgets activés ou désactivés
             if (moved || DesktopFolderManager.KeyOf(Cfg) != foldersKey) BuildFolders(); // dossiers modifiés, ou widgets posés dessus
             if (!moved && topBar != null) topBar.OnPreferenceChanged(); // thème
+            if (!moved && island != null) island.Apply();          // taille, largeur, forme
             foreach (var d in docks) { d.OnPreferenceChanged(UserPreferenceCategory.Color); d.Invalidate(); }
             // Dossier du dock créé dans les réglages : il s'ouvre comme s'il avait été créé ici.
             var born = had == null ? null : Cfg.Pinned.LastOrDefault(p => p.IsFolder() && p.Items.Count == 0 && !had.Contains(p.Name));
@@ -461,7 +490,7 @@ namespace Galet
             if (string.IsNullOrEmpty(Cfg.PreviousWallpaper) && !IsOurs(current)) Cfg.PreviousWallpaper = current;
             Cfg.AnimatedWallpaper = file;
             // « Par défaut » : Galet (et donc ce fond) se relance à chaque ouverture de session.
-            if (!Startup.Enabled) Startup.Enabled = true;
+            if (!Startup.Enabled) Startup.Auto();
             Cfg.StartWithWindows = true;
             Cfg.Save();
             LookMayHaveChanged();

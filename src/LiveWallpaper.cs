@@ -661,8 +661,9 @@ namespace Galet
         }
 
         /// <summary>Image fixe de la vidéo en pleine définition (fond Windows de secours et verre du dock).</summary>
-        async void GrabSnapshot(string file, int w, int h)
+        async void GrabSnapshot(string file, int w, int h, int most = 3840)
         {
+            bool smaller = false;
             try
             {
                 if (w <= 0 || h <= 0)
@@ -672,11 +673,19 @@ namespace Galet
                     var shown = await src.Properties.GetVideoPropertiesAsync();
                     w = (int)shown.Width; h = (int)shown.Height;
                 }
-                double fit = Math.Min(1.0, 3840.0 / Math.Max(1, Math.Max(w, h)));
+                double fit = Math.Min(1.0, (double)most / Math.Max(1, Math.Max(w, h)));
                 var bmp = await CompositionVideo.GrabFrameAsync(file, Math.Max(1, (int)(w * fit)), Math.Max(1, (int)(h * fit)));
                 if (IsActive && path == file) Raise(bmp, null);
             }
-            catch (Exception ex) { Log.Write("Image fixe de la vidéo : " + ex.Message); }
+            catch (Exception ex)
+            {
+                // Mémoire vidéo prise au démarrage : on réessaie plus petit, un peu plus tard.
+                smaller = most > 1000;
+                Log.Write("Image fixe de la vidéo (" + most + ") : " + ex.Message);
+            }
+            if (!smaller) return;
+            await System.Threading.Tasks.Task.Delay(1500);
+            if (IsActive && path == file) GrabSnapshot(file, w, h, most / 2);
         }
 #endif
 

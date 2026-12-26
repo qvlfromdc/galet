@@ -94,34 +94,51 @@ namespace Galet
         {
             ImageSource done = CachedIcon(id);
             if (done != null) return done;
+            var result = ShellImage("shell:AppsFolder\\" + id, px, 0x4 /*SIIGBF_ICONONLY*/);
+            if (result != null) lock (icons) icons[id] = result;
+            return result;
+        }
+
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, int start, int lines, [Out] byte[] bits, [In, Out] byte[] info, int usage);
+
+        /// <summary>L'image que Windows donne à un élément (icône, ou miniature selon « flags »). Fil d'arrière-plan STA.</summary>
+        public static ImageSource ShellImage(string path, int px, int flags)
+        {
             ImageSource result = null;
             IntPtr hbm = IntPtr.Zero;
             try
             {
                 Guid iid = typeof(IShellItemImageFactory).GUID;
                 IShellItemImageFactory f;
-                if (SHCreateItemFromParsingName("shell:AppsFolder\\" + id, IntPtr.Zero, ref iid, out f) != 0 || f == null) return null;
-                int hr = f.GetImage(new SIZE { cx = px, cy = px }, 0x4 /*SIIGBF_ICONONLY*/, out hbm);
+                if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out f) != 0 || f == null) return null;
+                int hr = f.GetImage(new SIZE { cx = px, cy = px }, flags, out hbm);
                 Marshal.ReleaseComObject(f);
                 if (hr != 0 || hbm == IntPtr.Zero) return null;
                 BITMAP bm;
                 if (GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
                 int w = bm.bmWidth, h = Math.Abs(bm.bmHeight), stride = w * 4;
-                var raw = new byte[stride * h];
-                Marshal.Copy(bm.bmBits, raw, 0, raw.Length);
-                // La section DIB est stockée de bas en haut : on remet les lignes à l'endroit.
-                var px4 = new byte[raw.Length];
+                // Rangée de haut en bas ou de bas en haut selon les cas, et son en-tête ne le dit pas : GDI, lui, le sait.
+                var px4 = new byte[stride * h];
+                var head = new byte[40];   // BITMAPINFOHEADER, hauteur négative = de haut en bas
+                BitConverter.GetBytes(40).CopyTo(head, 0);
+                BitConverter.GetBytes(w).CopyTo(head, 4);
+                BitConverter.GetBytes(-h).CopyTo(head, 8);
+                head[12] = 1; head[14] = 32;
+                IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+                int lines = GetDIBits(dc, hbm, 0, h, px4, head, 0);
+                DeleteDC(dc);
+                if (lines == 0) return null;
                 bool anyAlpha = false;
-                for (int y = 0; y < h; y++) Buffer.BlockCopy(raw, (h - 1 - y) * stride, px4, y * stride, stride);
                 for (int i = 3; i < px4.Length; i += 4) if (px4[i] != 0) { anyAlpha = true; break; }
                 if (!anyAlpha) for (int i = 3; i < px4.Length; i += 4) px4[i] = 255;   // icône sans transparence
                 var bs = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, px4, stride);
                 bs.Freeze();
                 result = bs;
             }
-            catch (Exception ex) { Log.Write("Icône du menu " + id + " : " + ex.Message); }
+            catch (Exception ex) { Log.Write("Icône de " + path + " : " + ex.Message); }
             finally { if (hbm != IntPtr.Zero) DeleteObject(hbm); }
-            if (result != null) lock (icons) icons[id] = result;
             return result;
         }
     }

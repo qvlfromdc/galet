@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -150,6 +150,7 @@ namespace Galet
             WireDock();
             WireApps();
             WireCrop();
+            WireFreeze();
             WireStage();
             WireLibrary();
             WireAdvanced();
@@ -168,7 +169,7 @@ namespace Galet
             EventManager.RegisterClassHandler(typeof(Button), ButtonBase.ClickEvent, new RoutedEventHandler(delegate { if (!loading) Sounds.Play(Sounds.Tap); }));
             EventManager.RegisterClassHandler(typeof(Slider), RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>(delegate (object s, RoutedPropertyChangedEventArgs<double> e)
             {
-                if (!loading && ((Slider)s).Name != "CropZoom") QueueStage();
+                if (!loading && ((Slider)s).Name != "CropZoom" && ((Slider)s).Name != "FigeTime") QueueStage();
             }));
             Loaded += delegate
             {
@@ -198,6 +199,7 @@ namespace Galet
             bool first = currentPage == null;
             if (!first) SaveCrop();
             StopPicking();
+            StopFiging();
             currentPage = name;
             foreach (var kv in pages) kv.Value.Visibility = kv.Key == name ? Visibility.Visible : Visibility.Collapsed;
             var sv = pages[name] as ScrollViewer;
@@ -381,20 +383,13 @@ namespace Galet
             WireAppearance();
         }
 
-        /// <summary>Demande l'accord, puis branche la jauge sur Claude Code.</summary>
+        /// <summary>Allume la jauge, sauf si Claude Code manque sur ce PC.</summary>
         bool ConnectClaude()
         {
-            var cb = El<CheckBox>("TglDockClaude");
-            string problem = null;
-            bool ok = Ask("Afficher ta limite Claude ?", "Galet ajoute une ligne d’état à Claude Code, qui lui donne tes pourcentages de session et de semaine. Il faut Claude Code dans un terminal et un abonnement Claude payant. Rien n’est envoyé sur Internet, et éteindre la jauge retire la ligne.", false, "Activer") == 0;
-            if (ok)
-            {
-                try { problem = ClaudeLien.Connect(); }
-                catch (Exception ex) { problem = "Les réglages de Claude Code n’ont pas pu être modifiés : " + ex.Message; }
-                if (problem == null) Toast("Jauge activée. Envoie un message dans Claude Code pour la remplir.");
-                else { ok = false; Ask("La jauge n’est pas activée", problem, false, "Compris"); }
-            }
-            cb.IsChecked = ok;
+            bool ok = ClaudeLien.Find() != null;
+            if (ok) Toast("Jauge activée. Les chiffres arrivent dans quelques secondes.");
+            else Ask("La jauge n’est pas activée", "Elle a besoin de Claude Code, installé sur ce PC et connecté à un abonnement Claude payant. L’appli de bureau Claude seule ne suffit pas.", false, "Compris");
+            El<CheckBox>("TglDockClaude").IsChecked = ok;
             return ok;
         }
 
@@ -431,7 +426,7 @@ namespace Galet
             }
             El<Button>("BtnNewDockFolder").Click += delegate { AddDockFolder(); };
             toggle("TglDockMedia", v => cfg.DockMedia = v);
-            toggle("TglDockClaude", v => { if (!v) ClaudeLien.Disconnect(); cfg.DockClaude = v && ConnectClaude(); });
+            toggle("TglDockClaude", v => { cfg.DockClaude = v && ConnectClaude(); if (cfg.DockClaude || !v) cfg.ClaudeAsked = true; });
             toggle("TglTrash", v => cfg.DockTrash = v);
             El<Button>("BtnCursor").Click += delegate { ChooseCursor(); };
             toggle("TglRest", v => cfg.RestScreen = v);
@@ -690,6 +685,7 @@ namespace Galet
                     var bi = new BitmapImage();
                     bi.BeginInit();
                     bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.DecodePixelWidth = 512;
                     bi.StreamSource = s;
                     bi.EndInit();
                     bi.Freeze();

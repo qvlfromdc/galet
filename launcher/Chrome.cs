@@ -37,6 +37,7 @@ namespace Galet
             El<Button>("BtnClose").Click += delegate { Close(); };
             StateChanged += delegate
             {
+                SleepStage(WindowState == WindowState.Minimized);
                 bool max = WindowState == WindowState.Maximized;
                 El<Button>("BtnMax").Content = max ? "" : "";
                 // Agrandie, Windows fait déborder le cadre invisible hors de l'écran : on le compense.

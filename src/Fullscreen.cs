@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -97,6 +97,37 @@ namespace Galet
         static DateTime since = DateTime.MinValue;
         static IntPtr candidate;
         static string covering = "";
+        static IntPtr coveringWindow, window; // vue à l'instant, et celle retenue comme plein écran
+
+        /// <summary>
+        /// L'appli en plein écran est toujours affichée, même si l'on a cliqué sur un autre écran entre-temps
+        /// (un jeu qui se réduit tout seul quand on en sort ne compte plus).
+        /// </summary>
+        public static bool StillThere()
+        {
+            try
+            {
+                if (window == IntPtr.Zero || !IsWindowVisible(window) || Native.IsIconic(window)) return false;
+                int cloaked;
+                if (Native.DwmGetWindowAttribute(window, 14, out cloaked, 4) == 0 && cloaked != 0) return false;
+                return Covers(window) != IntPtr.Zero;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Écran entièrement recouvert par cette fenêtre, ou IntPtr.Zero.</summary>
+        static IntPtr Covers(IntPtr h)
+        {
+            // Taille réelle à l'écran (sans les bordures invisibles de Windows 10/11).
+            Native.RECT r;
+            if (DwmGetWindowAttribute(h, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out r, Marshal.SizeOf(typeof(Native.RECT))) != 0)
+                Native.GetWindowRect(h, out r);
+            IntPtr mon = Native.MonitorFromWindow(h, 2 /*MONITOR_DEFAULTTONEAREST*/);
+            var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
+            if (!Native.GetMonitorInfo(mon, ref mi)) return IntPtr.Zero;
+            var m = mi.rcMonitor;
+            return r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom ? mon : IntPtr.Zero;
+        }
 
         // Outils qui étendent une vitre sur tout l'écran sans être un jeu ni un film.
         static readonly HashSet<string> Tools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -121,7 +152,7 @@ namespace Galet
         {
             Follow();
             IntPtr mon = Detect();
-            if (mon == Monitor) { since = DateTime.MinValue; return; }
+            if (mon == Monitor) { since = DateTime.MinValue; if (mon != IntPtr.Zero) window = coveringWindow; return; }
             if (mon != IntPtr.Zero)
             {
                 // Le dock ne se cache que si le plein écran dure : une fenêtre de passage (capture d'écran, écran de chargement,
@@ -129,6 +160,7 @@ namespace Galet
                 var now = DateTime.UtcNow;
                 if (since == DateTime.MinValue || candidate != mon) { since = now; candidate = mon; }
                 if ((now - since).TotalMilliseconds < 900) return;
+                window = coveringWindow;
                 Log.Write("Dock caché : " + covering + " est en plein écran.");
             }
             since = DateTime.MinValue;
@@ -165,17 +197,9 @@ namespace Galet
                 int cloaked;
                 if (Native.DwmGetWindowAttribute(fg, 14 /*DWMWA_CLOAKED*/, out cloaked, 4) == 0 && cloaked != 0) return IntPtr.Zero;
 
-                // Taille réelle à l'écran (sans les bordures invisibles de Windows 10/11).
-                Native.RECT r;
-                if (DwmGetWindowAttribute(fg, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out r, Marshal.SizeOf(typeof(Native.RECT))) != 0)
-                    Native.GetWindowRect(fg, out r);
-
-                IntPtr mon = Native.MonitorFromWindow(fg, 2 /*MONITOR_DEFAULTTONEAREST*/);
-                var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-                if (!Native.GetMonitorInfo(mon, ref mi)) return IntPtr.Zero;
-                var m = mi.rcMonitor;
-                bool covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
-                if (!covers) return IntPtr.Zero;
+                IntPtr mon = Covers(fg);
+                if (mon == IntPtr.Zero) return IntPtr.Zero;
+                coveringWindow = fg;
                 covering = exe.Length > 0 ? exe : WindowTracker.ClassOf(fg);
                 return mon;
             }

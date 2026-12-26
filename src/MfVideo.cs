@@ -89,6 +89,7 @@ namespace Galet
         // ---------------------------------------------------------------- État
         readonly List<Screen> screens = new List<Screen>();
         readonly string file;
+        public string Source { get { return file; } }
         readonly Func<IntPtr> findWorker;
         DispatcherTimer loopTimer, healthTimer;
         DateTime openedAt;
@@ -325,7 +326,29 @@ namespace Galet
         List<Native.RECT> CurrentRects() { return Monitors.All(); }
 
         /// <summary>Écrans changés / sortie de veille / Explorateur redémarré : on recrée tout.</summary>
-        public void Rebuild(List<Native.RECT> monitors) { Build(monitors ?? Monitors.All()); }
+        public void Rebuild(List<Native.RECT> monitors) { if (!asleep) Build(monitors ?? Monitors.All()); }
+
+        bool asleep;
+
+        /// <summary>Jeu ou film en plein écran : lecteurs et fenêtres fermés, toute leur mémoire (carte graphique comprise) est rendue.</summary>
+        public void Sleep()
+        {
+            if (asleep) return;
+            asleep = true;
+            if (loopTimer != null) loopTimer.Stop();
+            if (healthTimer != null) healthTimer.Stop();
+            DestroyScreens();
+        }
+
+        /// <summary>Le fond repart du début : c'est l'image fixe que Windows montrait pendant ce temps, on ne voit pas de saut.</summary>
+        public void Wake()
+        {
+            if (!asleep) return;
+            asleep = false;
+            Build(Monitors.All());
+            if (loopTimer != null) loopTimer.Start();
+            if (healthTimer != null) healthTimer.Start();
+        }
 
         public void Play() { foreach (var s in screens) if (s.Player != null && !s.Rest) s.Player.Play(); }
 

@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Text;
 
 namespace Galet
@@ -112,10 +112,11 @@ namespace Galet
         <TextBlock x:Name='DetailName' Style='{StaticResource RowTitle}' FontSize='16' FontWeight='SemiBold' TextWrapping='NoWrap' TextTrimming='CharacterEllipsis'/>
         <TextBlock x:Name='DetailType' Style='{StaticResource RowSub}' FontSize='13.5'/>
         <Grid Margin='0,15,0,0'>
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='8'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='8'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+          <Button x:Name='BtnFreeze' Grid.Column='1' Margin='8,0,0,0' Style='{StaticResource Btn}' Content='Figer'/>
           <Button x:Name='BtnApply' Style='{StaticResource PrimaryBtn}' Content='Appliquer'/>
           <Button x:Name='BtnDisableWallpaper' Style='{StaticResource Btn}' Content='Désactiver'/>
-          <Grid Grid.Column='2'>" + IconButton("BtnMore", "E712", "Autres actions") + @"</Grid>
+          <Grid Grid.Column='3'>" + IconButton("BtnMore", "E712", "Autres actions") + @"</Grid>
         </Grid>
       </StackPanel>
     </Border>
@@ -208,6 +209,18 @@ namespace Galet
           <TextBlock x:Name='CropHint' Margin='13,0,18,0' Style='{StaticResource RowTitle}' TextWrapping='NoWrap' VerticalAlignment='Center'/>
           <Slider x:Name='CropZoom' Style='{StaticResource Sld}' Width='140' Margin='0,0,12,0' Minimum='1' Maximum='4' Value='1' LargeChange='0.25' SmallChange='0.05' VerticalAlignment='Center' ToolTip='Zoom'/>
           <Button x:Name='BtnCropAuto' Style='{StaticResource Btn}' Content='Rétablir'/>
+        </StackPanel>
+      </Border>
+
+      <!-- Figer le fond sur une image -->
+      <Border x:Name='FigeBar' HorizontalAlignment='Center' VerticalAlignment='Bottom' Margin='0,0,0,98' Height='52' CornerRadius='16' Background='{DynamicResource Panel}' Visibility='Collapsed'>
+        <StackPanel Orientation='Horizontal' Margin='8,0,8,0'>
+          " + IconButton("BtnFigePrev", "E76B", "Image précédente") + @"
+          <Slider x:Name='FigeTime' Style='{StaticResource Sld}' Width='210' Margin='10,0,10,0' Minimum='0' Maximum='1' VerticalAlignment='Center' ToolTip='Moment'/>
+          " + IconButton("BtnFigeNext", "E76C", "Image suivante") + @"
+          <TextBlock x:Name='FigeClock' Width='62' Margin='12,0,6,0' Style='{StaticResource RowTitle}' TextWrapping='NoWrap' VerticalAlignment='Center'/>
+          <Button x:Name='BtnFigeOk' Style='{StaticResource PrimaryBtn}' Content='Figer ici' Margin='0,0,8,0' VerticalAlignment='Center'/>
+          <Button x:Name='BtnFigeCancel' Style='{StaticResource Btn}' Content='Annuler' VerticalAlignment='Center'/>
         </StackPanel>
       </Border>
 

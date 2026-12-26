@@ -173,9 +173,11 @@ namespace Galet
             comp.Clips.Add(clip);
             var at = TimeSpan.FromMilliseconds(Math.Min(500, clip.OriginalDuration.TotalMilliseconds / 2));
             var stream = await comp.GetThumbnailAsync(at, width, height, Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+            comp.Clips.Clear();
+            using (stream)
             using (var s = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream))
+            using (var ms = new MemoryStream())
             {
-                var ms = new MemoryStream();
                 s.CopyTo(ms);
                 ms.Position = 0;
                 var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);

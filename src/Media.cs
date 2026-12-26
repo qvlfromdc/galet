@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,10 +29,9 @@ namespace Galet
         public static string App { get; private set; }
         public static ImageSource Cover { get; private set; }
         /// <summary>Durée du morceau en secondes (0 : inconnue) et endroit où l'on en est.</summary>
-        public static double Length { get; private set; }
-        public static double Position { get { return IsPlaying ? Math.Min(Length, positionAt + (DateTime.UtcNow - positionRead).TotalSeconds) : positionAt; } }
-        static double positionAt;
-        static DateTime positionRead, seekHold;
+        public static double Length { get { return source == Source.Windows ? clock.Length : 0; } }
+        public static double Position { get { return clock.Now(DateTime.UtcNow); } }
+        static readonly TrackClock clock = new TrackClock();
         /// <summary>Le lecteur accepte-t-il qu'on se déplace dans le morceau ?</summary>
         public static bool CanSeek { get; private set; }
 
@@ -64,7 +63,14 @@ namespace Galet
             try
             {
 #if WINRT
-                if (await PollWindows()) return;
+                try { if (await PollWindows()) return; }
+                catch (Exception ex)
+                {
+                    // Lecteur fermé à cet instant, ou qui ne répond plus : on repart d'une liste neuve au prochain passage.
+                    manager = null; chosen = null;
+                    if ((DateTime.UtcNow - complained).TotalMinutes > 5) { complained = DateTime.UtcNow; Log.Write("Contrôles média de Windows : " + ex.Message); }
+                    if (++failures < 3) return;
+                }
 #endif
                 if (await PollITunes()) return;
                 if (PollWindowTitles()) return;
@@ -77,11 +83,32 @@ namespace Galet
 #if WINRT
         static Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager manager;
         static Windows.Media.Control.GlobalSystemMediaTransportControlsSession chosen;
+        static int coverTries, failures; static long coverPrint; static DateTime complained;
+
+        /// <summary>Windows ne répond parfois jamais à ces demandes : sans limite de temps, la musique resterait figée pour toujours.</summary>
+        static async System.Threading.Tasks.Task<T> InTime<T>(System.Threading.Tasks.Task<T> work)
+        {
+            if (await System.Threading.Tasks.Task.WhenAny(work, System.Threading.Tasks.Task.Delay(3000)) != work)
+            {
+                var ignored = work.ContinueWith(t => { var e = t.Exception; }, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                throw new TimeoutException("pas de réponse");
+            }
+            return await work;
+        }
+
+        static async System.Threading.Tasks.Task<byte[]> ReadAll(Windows.Storage.Streams.IRandomAccessStreamReference from)
+        {
+            using (var stream = await from.OpenReadAsync())
+            using (var net = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream))
+            using (var ms = new MemoryStream()) { await net.CopyToAsync(ms); return ms.ToArray(); }
+        }
+
+        static long Print(byte[] b) { long h = 17 + b.Length; foreach (byte x in b) h = unchecked(h * 31 + x); return h == 0 ? 1 : h; }
 
         /// <summary>Contrôles média de Windows : on choisit la session qui joue (sinon la session « courante »).</summary>
         static async System.Threading.Tasks.Task<bool> PollWindows()
         {
-            if (manager == null) manager = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if (manager == null) manager = await InTime(System.WindowsRuntimeSystemExtensions.AsTask(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync()));
             var sessions = manager.GetSessions().ToList();
             if (sessions.Count == 0) { chosen = null; return false; }
 
@@ -96,7 +123,7 @@ namespace Galet
 
             var info = s.GetPlaybackInfo();
             bool playing = info != null && info.PlaybackStatus == playingStatus;
-            var props = await s.TryGetMediaPropertiesAsync();
+            var props = await InTime(System.WindowsRuntimeSystemExtensions.AsTask(s.TryGetMediaPropertiesAsync()));
             string title = props != null ? props.Title : null;
             if (string.IsNullOrEmpty(title)) return false;
             string artist = props.Artist;
@@ -105,16 +132,23 @@ namespace Galet
 
             string key = "w|" + app + "|" + title + "|" + artist;
             ImageSource cover = Cover;
-            if (key != lastKey)
+            if (key != lastKey) { coverTries = 0; coverPrint = 0; cover = null; }
+            // Le lecteur donne souvent la pochette un peu après le titre (ou encore celle d'avant) : on la relit pendant quelques secondes.
+            if (coverTries < 6)
             {
-                cover = null;
+                coverTries++;
                 try
                 {
                     if (props.Thumbnail != null)
                     {
-                        var stream = await props.Thumbnail.OpenReadAsync();
-                        using (var net = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream))
-                            cover = LoadImage(net);
+                        byte[] raw = await InTime(ReadAll(props.Thumbnail));
+                        long print = Print(raw);
+                        if (raw.Length > 0 && print != coverPrint)
+                        {
+                            var img = LoadImage(new MemoryStream(raw));
+                            cover = app == "Spotify" ? TrackClock.Trim(img) : img;
+                            coverPrint = print;
+                        }
                     }
                 }
                 catch { }
@@ -123,11 +157,12 @@ namespace Galet
             try
             {
                 var line = s.GetTimelineProperties();
-                Length = line == null ? 0 : (line.EndTime - line.StartTime).TotalSeconds;
                 CanSeek = info != null && info.Controls != null && info.Controls.IsPlaybackPositionEnabled;
-                if (Length > 0 && DateTime.UtcNow > seekHold) { positionAt = (line.Position - line.StartTime).TotalSeconds; positionRead = playing ? line.LastUpdatedTime.UtcDateTime : DateTime.UtcNow; }
+                clock.Read(key, playing, line == null ? 0 : (line.Position - line.StartTime).TotalSeconds, line == null ? DateTime.UtcNow : line.LastUpdatedTime.UtcDateTime,
+                    line == null ? 0 : (line.EndTime - line.StartTime).TotalSeconds, DateTime.UtcNow);
             }
-            catch { Length = 0; }
+            catch { clock.Read(key, playing, 0, DateTime.UtcNow, 0, DateTime.UtcNow); }
+            failures = 0;
             Set(Source.Windows, true, playing, title, artist, app, cover, key);
             return true;
         }
@@ -283,8 +318,7 @@ namespace Galet
         {
             if (Length <= 0) return;
             seconds = Math.Max(0, Math.Min(Length - .5, seconds));
-            positionAt = seconds; positionRead = DateTime.UtcNow;
-            seekHold = DateTime.UtcNow.AddSeconds(1.6); // le lecteur met un instant à annoncer sa nouvelle position
+            clock.Seek(seconds, DateTime.UtcNow);
 #if WINRT
             try
             {
@@ -293,7 +327,7 @@ namespace Galet
                 var line = s.GetTimelineProperties();
                 await s.TryChangePlaybackPositionAsync((line.StartTime + TimeSpan.FromSeconds(seconds)).Ticks);
             }
-            catch (Exception ex) { seekHold = DateTime.MinValue; Log.Write("Avance dans le morceau : " + ex.Message); }
+            catch (Exception ex) { clock.Release(); Log.Write("Avance dans le morceau : " + ex.Message); }
 #endif
         }
 
@@ -334,12 +368,11 @@ namespace Galet
         {
             bool changed = available != Available || playing != IsPlaying || title != Title || artist != Artist || key != lastKey || cover != Cover;
             source = src;
-            if (src != Source.Windows) Length = 0;
             Available = available; IsPlaying = playing; Title = title; Artist = artist; App = app; Cover = cover; lastKey = key;
             if (changed && Changed != null) Changed();
         }
 
-        static ImageSource LoadImage(Stream s)
+        static BitmapImage LoadImage(Stream s)
         {
             var ms = new MemoryStream();
             s.CopyTo(ms);

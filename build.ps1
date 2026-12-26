@@ -28,12 +28,14 @@ $update = @("/resource:$out\version.txt,version.txt", "/resource:$here\ressource
 $refs = $base + @("$wpf\UIAutomationClient.dll", "$wpf\UIAutomationTypes.dll", # flèche des icônes cachées
                  "$here\ressources\webview2\Microsoft.Web.WebView2.Core.dll")   # fonds « web » (moteur d'Edge)
 $defines = @()
+$winrt = @() # les réglages en ont besoin aussi : lire une vidéo image par image
 $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\*\Windows.winmd" -ErrorAction SilentlyContinue |
   Where-Object { $_.Directory.Name -ne 'Facade' } | Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
 if ($winmd) {
-  $refs += "$fw\System.Runtime.WindowsRuntime.dll", "$fw\System.Runtime.dll", "$fw\System.Threading.Tasks.dll",
+  $winrt = "$fw\System.Runtime.WindowsRuntime.dll", "$fw\System.Runtime.dll", "$fw\System.Threading.Tasks.dll",
            "$fw\System.Runtime.InteropServices.WindowsRuntime.dll", "$fw\System.Numerics.dll", "$fw\System.Numerics.Vectors.dll",
            "$fw\System.IO.dll", $winmd.FullName
+  $refs += $winrt
   $defines += '/define:WINRT'
 } else {
   Write-Warning "SDK Windows introuvable : conversion vidéo désactivée (les mp4 H.264 restent lisibles)."
@@ -55,7 +57,7 @@ $embed = @("/resource:$out\GaletDock.exe,GaletDock.exe", "/resource:$here\ressou
            "/resource:$here\ressources\webview2\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll",
            "/resource:$here\ressources\webview2\WebView2Loader.dll,WebView2Loader.dll")
 $embed += Get-ChildItem "$here\ressources\fonds\*" -ErrorAction SilentlyContinue | ForEach-Object { "/resource:$($_.FullName),fonds/$($_.Name)" }
-& "$fw\csc.exe" @common @embed "/out:$out\Galet.exe" ($base | ForEach-Object { "/reference:$_" }) `
-  "$here\src\Native.cs" "$here\src\Services.cs" "$here\src\IconStyle.cs" "$here\src\LogoFrames.cs" "$here\src\WallTones.cs" "$here\src\ScenePackage.cs" "$here\src\UiSound.cs" "$here\src\Fluid.cs" "$here\src\WallCrop.cs" "$here\src\ClaudeLien.cs" "$here\src\OldClient.cs" (Get-ChildItem "$here\launcher\*.cs" | ForEach-Object FullName)
+& "$fw\csc.exe" @common @embed "/out:$out\Galet.exe" @defines (($base + $winrt) | ForEach-Object { "/reference:$_" }) `
+  "$here\src\Native.cs" "$here\src\Services.cs" "$here\src\IconStyle.cs" "$here\src\LogoFrames.cs" "$here\src\WallTones.cs" "$here\src\ScenePackage.cs" "$here\src\UiSound.cs" "$here\src\Fluid.cs" "$here\src\Memoire.cs" "$here\src\WallCrop.cs" "$here\src\WallStill.cs" "$here\src\FrameGrab.cs" "$here\src\GifLoader.cs" "$here\src\ClaudeLien.cs" "$here\src\OldClient.cs" (Get-ChildItem "$here\launcher\*.cs" | ForEach-Object FullName)
 if ($LASTEXITCODE -ne 0) { throw "Echec de la compilation de Galet.exe" }
 Write-Host "OK -> $out\Galet.exe"

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -62,7 +62,7 @@ namespace Galet
         /// </summary>
         public event Action<BitmapSource, string> SnapshotReady;
 
-        public bool IsActive { get { return kind != Kind.None; } }
+        public bool IsActive { get { return kind != Kind.None || asleepPath != null; } }
         public string CurrentPath { get { return IsActive ? path : null; } }
 
         public static bool IsSupported(string p)
@@ -78,7 +78,14 @@ namespace Galet
         public void ApplyCrops()
         {
             if (!IsActive) return;
-            if (mf != null) { mf.Recrop(); return; }
+            if (mf != null)
+            {
+                mf.Recrop();
+#if WINRT
+                if (path != null && !notSized.Contains(path)) SizeLater();
+#endif
+                return;
+            }
             foreach (var s in surfaces) if (s.Place != null) s.Place();
             if (scene != null) scene.PlaceViews();
             if (kind == Kind.Web && web != null) WebPlace();
@@ -94,11 +101,18 @@ namespace Galet
 
         public void Show(string file)
         {
+            quiet = false;
+            Display(file);
+        }
+
+        void Display(string file)
+        {
             var old = mf; // la vidéo d'avant reste à l'écran tant que le nouveau fond n'est pas prêt
             mf = null;
             Close(false);
             leaving = old;
             path = file;
+            StillPath = null;
             try { Open(file); }
             finally { if (leaving != null) Leave(mf != null ? 9000 : 1500); }
         }
@@ -121,12 +135,17 @@ namespace Galet
             if (leaving != null) { try { leaving.Dispose(); } catch { } leaving = null; }
         }
 
+        /// <summary>Image figée montrée à la place de l'animation, ou null.</summary>
+        public string StillPath { get; private set; }
+
         void Open(string file)
         {
             string ext = Path.GetExtension(file).ToLowerInvariant();
             var monitors = Monitors.All();
 
-            if (Array.IndexOf(VideoExt, ext) >= 0)
+            StillPath = WallStill.Of(Shell.Cfg, file);
+            if (StillPath != null) LoadPicture(StillPath);
+            else if (Array.IndexOf(VideoExt, ext) >= 0)
             {
                 // Moteur vidéo de Windows (décodage matériel, fenêtres natives) ; l'ancien lecteur WPF en secours.
                 if (!LoadMfVideo(file, monitors) && !LoadModernVideo(file)) LoadVideo(file);
@@ -163,7 +182,7 @@ namespace Galet
         /// <summary>Écran ajouté, retiré, déplacé ou changement de résolution : on recrée une fenêtre par écran.</summary>
         public void RefreshMonitors()
         {
-            if (!IsActive) return;
+            if (!IsActive || asleep) return; // tout est recréé au réveil
             var monitors = Monitors.All();
             if (mf != null) { mf.Rebuild(monitors); return; }
             if (monitors.Count == surfaces.Count)
@@ -427,7 +446,7 @@ namespace Galet
         /// </summary>
         public void Kick(bool reopen)
         {
-            if (!IsActive) return;
+            if (!IsActive || asleep) return;
             if (mf != null)
             {
                 if (reopen) mf.Rebuild(null); else mf.Play();
@@ -468,13 +487,7 @@ namespace Galet
             {
                 await VideoConverter.ConvertAsync(file, null);
                 Log.Write("Fond vidéo allégé en " + (DateTime.UtcNow - began).TotalSeconds.ToString("0") + " s.");
-                if (kind == Kind.Video && path == file && mf != null)
-                {
-                    DropOld();
-                    leaving = mf; mf = null;
-                    if (!LoadMfVideo(file, Monitors.All())) { mf = leaving; leaving = null; kind = Kind.Video; }
-                    else Leave(9000);
-                }
+                Swap(file);
                 if (Shell.Cfg != null) { var all = new List<string>(Shell.Cfg.Library ?? new List<string>()); all.Add(file); all.Add(Shell.Cfg.AnimatedWallpaper); VideoConverter.Tidy(all); }
             }
             catch (Exception ex)
@@ -484,6 +497,151 @@ namespace Galet
             }
             finally { if (lightening == file) lightening = null; }
         }
+
+        /// <summary>Une meilleure version du même fond est prête : elle prend la place de l'autre sans écran noir.</summary>
+        void Swap(string file)
+        {
+            if (kind != Kind.Video || path != file || mf == null) return;
+            if (asleep)
+            {
+                // Rien à l'écran : on la prendra simplement au réveil.
+                mf.Dispose(); mf = null;
+                kind = Kind.None;
+                asleepPath = file;
+                return;
+            }
+            DropOld();
+            leaving = mf; mf = null;
+            if (!LoadMfVideo(file, Monitors.All())) { mf = leaving; leaving = null; kind = Kind.Video; }
+            else Leave(9000);
+        }
+
+        // ================================================================== Arrêt complet pendant un jeu ou un film en plein écran
+
+        bool asleep, quiet;
+        string asleepPath;            // fond fermé qui reviendra au réveil (null : la vidéo principale garde sa place)
+        DispatcherTimer sleepTimer, wakeTimer;
+
+        /// <summary>Une appli occupe tout un écran : le fond s'arrête partout et rend sa mémoire ; il revient dès qu'elle est quittée.</summary>
+        public void OnFullscreen(bool on)
+        {
+            if (!on)
+            {
+                // Clic sur un autre écran pendant une partie : le jeu est toujours affiché, le fond reste coupé jusqu'à sa vraie sortie.
+                if (IsActive && FullscreenWatch.StillThere())
+                {
+                    if (wakeTimer == null)
+                    {
+                        wakeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                        wakeTimer.Tick += delegate { if (!FullscreenWatch.StillThere()) OnFullscreen(false); };
+                    }
+                    wakeTimer.Start();
+                    return;
+                }
+                if (wakeTimer != null) wakeTimer.Stop();
+                if (sleepTimer != null) sleepTimer.Stop();
+                Wake();
+                return;
+            }
+            if (wakeTimer != null) wakeTimer.Stop();
+            if (asleep || !IsActive) return;
+            // Quelques secondes d'attente : une vidéo mise en grand un instant ne coupe rien.
+            if (sleepTimer == null)
+            {
+                sleepTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                sleepTimer.Tick += delegate
+                {
+                    if (converting) return; // préparation d'une vidéo en cours : on réessaie ensuite
+                    sleepTimer.Stop();
+                    if (FullscreenWatch.Monitor != IntPtr.Zero || FullscreenWatch.StillThere()) Sleep();
+                };
+            }
+            sleepTimer.Stop(); sleepTimer.Start();
+        }
+
+        public void Sleep()
+        {
+            if (asleep || !IsActive || kind == Kind.Picture) return; // une image fixe ne consomme rien
+            if (mf != null) { DropOld(); mf.Sleep(); }
+            else { Close(false); asleepPath = path; }
+            asleep = true;
+            Log.Write("Plein écran : fond arrêté, mémoire rendue.");
+            // Windows redessine son image fixe à la place (sans prévenir tous les programmes : un jeu tourne).
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { Native.SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, GetWindowsWallpaper(), 0); } catch { } });
+            Memoire.Later(2, true);
+        }
+
+        public void Wake()
+        {
+            if (!asleep) return;
+            asleep = false;
+            Memoire.KeepAll();
+            Log.Write("Fin du plein écran : le fond reprend.");
+            try
+            {
+                if (mf != null) { mf.Wake(); return; }
+                string file = asleepPath;
+                asleepPath = null;
+                if (file == null) return;
+                quiet = true; // l'image fixe est déjà en place
+                Display(file);
+            }
+            catch (Exception ex) { Log.Write("Reprise du fond : " + ex.Message); }
+        }
+
+        // ================================================================== Vidéo à la taille exacte de chaque écran
+
+#if WINRT
+        static readonly HashSet<string> notSized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        DispatcherTimer sizeTimer;
+        bool sizing;
+
+        /// <summary>
+        /// Une vidéo 4K décodée en entier pour chaque écran coûte cher pour des pixels jamais affichés : une copie à la taille
+        /// et au cadrage de chaque écran est préparée une fois, au calme, puis prend sa place.
+        /// </summary>
+        void SizeLater()
+        {
+            if (sizeTimer == null)
+            {
+                sizeTimer = new DispatcherTimer(DispatcherPriority.Background);
+                sizeTimer.Tick += delegate { sizeTimer.Stop(); SizeNow(); };
+            }
+            sizeTimer.Stop();
+            sizeTimer.Interval = TimeSpan.FromSeconds(12);
+            sizeTimer.Start();
+        }
+
+        async void SizeNow()
+        {
+            if (kind != Kind.Video || mf == null) return;
+            if (sizing || asleep || lightening != null || FullscreenWatch.Monitor != IntPtr.Zero) { SizeLater(); return; }
+            string file = path, from = mf.Source;
+            sizing = true;
+            bool made = false;
+            try
+            {
+                foreach (var m in Monitors.All())
+                {
+                    if (path != file || FullscreenWatch.Monitor != IntPtr.Zero) break;
+                    if (VideoConverter.SmoothPath(file, m) != null || notSized.Contains(file)) continue;
+                    var began = DateTime.UtcNow;
+                    if (!await VideoConverter.SizeAsync(file, from, m)) continue;
+                    made = true;
+                    Log.Write("Fond vidéo préparé pour l'écran " + (m.right - m.left) + "×" + (m.bottom - m.top) + " en " + (DateTime.UtcNow - began).TotalSeconds.ToString("0") + " s.");
+                }
+                if (made) Swap(file);
+            }
+            catch (Exception ex)
+            {
+                notSized.Add(file);
+                Log.Write("Fond vidéo impossible à mettre à la taille de l'écran : " + ex.GetType().Name + " — " + ex.Message);
+            }
+            finally { sizing = false; }
+            // Interrompu par un plein écran : on finira plus tard.
+            if (path == file && !notSized.Contains(file) && FullscreenWatch.Monitor != IntPtr.Zero) SizeLater();
+        }
+#endif
 
         // ================================================================== Repos quand personne ne voit le fond
 
@@ -496,6 +654,7 @@ namespace Galet
             restTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
             restTimer.Tick += delegate { CheckRest(); };
             restTimer.Start();
+            if (FullscreenWatch.Monitor != IntPtr.Zero) OnFullscreen(true); // fond choisi pendant un plein écran
         }
 
         public void CheckRest()
@@ -538,6 +697,7 @@ namespace Galet
                     if (leaving != null) Leave(350);
 #if WINRT
                     if (!snapshotDone) { snapshotDone = true; GrabSnapshot(file, mf.VideoWidth, mf.VideoHeight); }
+                    if (!heavy) SizeLater();
 #endif
                 };
                 mf.Failed += delegate (string message)
@@ -897,7 +1057,7 @@ namespace Galet
 
         void Raise(BitmapSource bmp, string file)
         {
-            if (SnapshotReady != null) SnapshotReady(bmp, file);
+            if (SnapshotReady != null && !quiet) SnapshotReady(bmp, file);
         }
 
         // ================================================================== Placement derrière les icônes du bureau
@@ -975,7 +1135,8 @@ namespace Galet
             if (scene != null) { scene.Dispose(); scene = null; }
             if (web != null) { WebDispose(); web = null; }
             gifIndex = 0;
-            bool wasActive = kind != Kind.None;
+            bool wasActive = IsActive;
+            asleep = false; asleepPath = null;
             kind = Kind.None;
             if (redrawDesktop && wasActive) SetWindowsWallpaper(GetWindowsWallpaper()); // efface les restes de l'animation
         }
@@ -1022,84 +1183,6 @@ namespace Galet
                 }
                 catch (IOException) { if (i == 4) throw; System.Threading.Thread.Sleep(60); }
             }
-        }
-    }
-
-    /// <summary>Décode un GIF animé en images complètes, en résolution native (gère les calques partiels et la transparence).</summary>
-    static class GifLoader
-    {
-        const long MaxBytes = 1400L * 1024 * 1024;
-
-        public static void Load(string file, int largestScreen, out List<BitmapSource> frames, out List<TimeSpan> delays)
-        {
-            frames = new List<BitmapSource>();
-            delays = new List<TimeSpan>();
-            var dec = new GifBitmapDecoder(new Uri(file), BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            if (dec.Frames.Count == 0) return;
-
-            int W = Meta(dec.Metadata, "/logscrdesc/Width", dec.Frames[0].PixelWidth);
-            int H = Meta(dec.Metadata, "/logscrdesc/Height", dec.Frames[0].PixelHeight);
-            // Résolution native ; on ne réduit que si le GIF dépasse largement l'écran ou ne tiendrait pas en mémoire.
-            double scale = Math.Min(1.0, (double)Math.Max(1280, largestScreen) / Math.Max(W, H));
-            double bytes = (double)W * H * 4 * scale * scale * dec.Frames.Count;
-            if (bytes > MaxBytes) scale *= Math.Sqrt(MaxBytes / bytes);
-            int w = Math.Max(1, (int)Math.Round(W * scale)), h = Math.Max(1, (int)Math.Round(H * scale));
-            if (scale < 1) Log.Write("GIF réduit à " + w + "×" + h + " pour tenir en mémoire.");
-
-            BitmapSource baseImg = null;
-            foreach (var f in dec.Frames)
-            {
-                var md = f.Metadata as BitmapMetadata;
-                int left = Meta(md, "/imgdesc/Left", 0), top = Meta(md, "/imgdesc/Top", 0);
-                int delay = Meta(md, "/grctlext/Delay", 10) * 10;
-                int disposal = Meta(md, "/grctlext/Disposal", 0);
-                var rect = new Rect(left * scale, top * scale, f.PixelWidth * scale, f.PixelHeight * scale);
-
-                var dv = new DrawingVisual();
-                RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
-                using (var dc = dv.RenderOpen())
-                {
-                    dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
-                    if (baseImg != null) dc.DrawImage(baseImg, new Rect(0, 0, w, h));
-                    dc.DrawImage(f, rect);
-                }
-                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-                rtb.Render(dv);
-                rtb.Freeze();
-                frames.Add(rtb);
-                delays.Add(TimeSpan.FromMilliseconds(delay < 20 ? 100 : delay));
-
-                if (disposal == 2) baseImg = ClearRect(rtb, rect);   // effacer la zone
-                else if (disposal == 3) { /* revenir à l'image précédente : baseImg inchangé */ }
-                else baseImg = rtb;
-            }
-        }
-
-        static BitmapSource ClearRect(BitmapSource src, Rect r)
-        {
-            var wb = new WriteableBitmap(src);
-            int x0 = Math.Max(0, (int)Math.Floor(r.X)), y0 = Math.Max(0, (int)Math.Floor(r.Y));
-            int x1 = Math.Min(wb.PixelWidth, (int)Math.Ceiling(r.Right)), y1 = Math.Min(wb.PixelHeight, (int)Math.Ceiling(r.Bottom));
-            if (x1 > x0 && y1 > y0)
-            {
-                var zeros = new byte[(x1 - x0) * 4 * (y1 - y0)];
-                wb.WritePixels(new Int32Rect(x0, y0, x1 - x0, y1 - y0), zeros, (x1 - x0) * 4, 0);
-            }
-            wb.Freeze();
-            return wb;
-        }
-
-        static int Meta(ImageMetadata m, string query, int def)
-        {
-            var bm = m as BitmapMetadata;
-            if (bm == null) return def;
-            try
-            {
-                object v = bm.GetQuery(query);
-                if (v == null) return def;
-                return Convert.ToInt32(v);
-            }
-            catch { return def; }
         }
     }
 }

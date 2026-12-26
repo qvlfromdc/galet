@@ -14,8 +14,8 @@ namespace Galet
 {
     /// <summary>
     /// Les limites d'utilisation de Claude (session de 5 h et semaine), pour la jauge du dock.
-    /// Source : les pourcentages que Claude Code donne à sa ligne d'état, notés par notre script (voir ClaudeLien.cs).
-    /// Galet ne lit pas la connexion de la personne et n'interroge aucun serveur.
+    /// Source : la commande « /usage » de Claude Code, lancée sans fenêtre toutes les cinq minutes (voir ClaudeLien.cs).
+    /// Galet ne lit pas la connexion de la personne et ne contacte lui-même aucun serveur.
     /// </summary>
     static class ClaudeUsage
     {
@@ -160,48 +160,113 @@ namespace Galet
             if (timer != null) { timer.Stop(); timer = null; }
         }
 
-        /// <summary>Relit les limites en arrière-plan, puis prévient les docks.</summary>
-        public static void Refresh()
+        const double Every = 5;               // minutes entre deux demandes à Claude Code
+        static DateTime lastAsk = DateTime.MinValue;
+        static bool cacheRead;
+        public static DateTime Updated;       // dernière réponse de Claude Code
+
+        /// <summary>Tient les limites à jour en arrière-plan, puis prévient les docks. « now » : clic de la personne, on redemande tout de suite.</summary>
+        public static void Refresh(bool now = false)
         {
-            if (Shell.Cfg == null || !Shell.Cfg.DockClaude) { Available = false; Stale = true; return; }
-            if (busy) return;
+            var cfg = Shell.Cfg;
+            bool on = cfg != null && cfg.DockClaude, look = cfg != null && !on && !cfg.ClaudeAsked;
+            if (!on) { Available = false; Stale = true; }
+            if (!on && !look || busy) return;
             busy = true;
             var ui = Dispatcher.CurrentDispatcher;
             System.Threading.Tasks.Task.Run(delegate
             {
-                try { Fetch(); }
-                catch (Exception ex) { Stale = true; Problem = ex.Message; }
-                finally { busy = false; }
+                bool found = false, changed = on && !Available;
+                try
+                {
+                    if (on) Available = true;
+                    if (!cacheRead) { cacheRead = true; ClaudeLien.RemoveOld(); ReadCache(); changed = true; }
+                    bool over = Over(ref Session, ref SessionReset) | Over(ref Week, ref WeekReset); // période finie : compteur à zéro
+                    double wait = now ? .15 : over ? 0 : look ? 60 : Every;
+                    bool ask = (DateTime.Now - lastAsk).TotalMinutes >= wait;
+                    if (ask) lastAsk = DateTime.Now;
+                    if (ask && (!look || ClaudeLien.Find() != null))
+                    {
+                        changed = true;
+                        var l = ClaudeLien.Ask();
+                        Session = l.Session; Week = l.Week; SessionReset = l.SessionReset; WeekReset = l.WeekReset;
+                        Updated = DateTime.Now; Problem = null; found = true;
+                        WriteCache();
+                    }
+                    changed |= over;
+                }
+                catch (ClaudeLien.Reason ex) { Problem = ex.Message; }
+                catch (Exception ex) { Problem = "Claude Code n’a pas pu être lancé"; Log.Write("Limite Claude : " + ex.Message); }
+                bool stale = Session < 0 && Week < 0 || (DateTime.Now - Updated).TotalMinutes > 30;
+                changed |= stale != Stale;
+                Stale = stale;
+                busy = false;
                 if (Problem != lastLogged)
                 {
                     lastLogged = Problem;
-                    if (Problem != null) Log.Write("Limite Claude : " + Problem);
+                    if (Problem != null && on) Log.Write("Limite Claude : " + Problem);
                 }
-                ui.BeginInvoke(new Action(delegate { var h = Changed; if (h != null) h(); }));
+                if (changed) ui.BeginInvoke(new Action(delegate
+                {
+                    if (look && found && !Shell.Cfg.ClaudeAsked) // Claude Code répond : la jauge se met toute seule, une seule fois
+                    {
+                        Shell.Cfg.DockClaude = Shell.Cfg.ClaudeAsked = true;
+                        Shell.Cfg.Save();
+                        Available = true;
+                        Log.Write("Limite Claude : jauge ajoutée au dock");
+                    }
+                    var h = Changed; if (h != null) h();
+                }));
             });
         }
 
-        static void Fetch()
+        static bool Over(ref double used, ref DateTime? reset)
         {
-            Available = true;
-            string file = ClaudeLien.LimitsFile;
-            if (!File.Exists(file)) { Session = Week = -1; Stale = true; Problem = "Ouvre Claude Code dans un terminal et envoie un message : les chiffres arrivent tout seuls"; return; }
-            var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
-            Read(Dict(data, "five_hour"), ref Session, ref SessionReset);
-            Read(Dict(data, "seven_day"), ref Week, ref WeekReset);
-            Updated = File.GetLastWriteTime(file);
-            Stale = false;
-            Problem = null;
+            if (reset == null || reset.Value > DateTime.Now) return false;
+            used = 0; reset = null;
+            return true;
         }
 
-        public static DateTime Updated;       // dernier passage de Claude Code
+        /// <summary>Les chiffres de la dernière fois, en attendant la réponse de Claude Code.</summary>
+        static void ReadCache()
+        {
+            try
+            {
+                string file = ClaudeLien.LimitsFile;
+                if (!File.Exists(file)) return;
+                var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
+                Read(Dict(data, "five_hour"), ref Session, ref SessionReset);
+                Read(Dict(data, "seven_day"), ref Week, ref WeekReset);
+                Updated = File.GetLastWriteTime(file);
+            }
+            catch { }
+        }
+
+        static void WriteCache()
+        {
+            try
+            {
+                var o = new Dictionary<string, object>();
+                o["five_hour"] = Pack(Session, SessionReset);
+                o["seven_day"] = Pack(Week, WeekReset);
+                File.WriteAllText(ClaudeLien.LimitsFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        static Dictionary<string, object> Pack(double used, DateTime? reset)
+        {
+            var d = new Dictionary<string, object>();
+            d["used_percentage"] = used;
+            d["resets_at"] = reset == null ? 0 : new DateTimeOffset(reset.Value).ToUnixTimeSeconds();
+            return d;
+        }
 
         static void Read(Dictionary<string, object> d, ref double used, ref DateTime? reset)
         {
             used = Num(d, "used_percentage", -1);
             double at = Num(d, "resets_at");
             reset = at > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)at).LocalDateTime : (DateTime?)null;
-            if (reset != null && reset.Value <= DateTime.Now) { used = 0; reset = null; } // la période est finie : compteur à zéro
         }
 
         static Dictionary<string, object> Dict(Dictionary<string, object> d, string key)

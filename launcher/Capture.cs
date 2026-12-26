@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -96,6 +96,39 @@ namespace Galet
             Mouse1(grid.Children[active == 4 ? 3 : 4], MouseLeftButtonDownEvent); Wait(900);
             check("choisir un fond", selected != was && El<Button>("BtnApply").IsVisible);
             Snap(folder, "geste-autre-fond");
+            foreach (var ext in new[] { ".mp4", ".gif", ".zip" })
+            {
+                int at = cfg.Library.FindIndex(p => p.EndsWith(ext, StringComparison.OrdinalIgnoreCase) && CanFreeze(p) && WallStill.Of(cfg, p) == null);
+                if (at < 0) { log.AppendLine("sans    figer " + ext); continue; }
+                Mouse1(grid.Children[at], MouseLeftButtonDownEvent); Wait(900);
+                string froze = selected;
+                Press(El<Button>("BtnFreeze"));
+                for (int i = 0; i < 80 && figShown < 0; i++) Wait(100);
+                check("figer " + ext + " : première image", figing && figShown == 0 && El<Border>("FigeBar").IsVisible);
+                if (figSource != null)
+                {
+                    int mid = figSource.Count / 2;
+                    El<Slider>("FigeTime").Value = mid;
+                    for (int i = 0; i < 80 && figShown != mid; i++) Wait(100);
+                    Press(El<Button>("BtnFigeNext"));
+                    for (int i = 0; i < 80 && figShown != mid + 1; i++) Wait(100);
+                    check("figer " + ext + " : image " + (mid + 1) + " sur " + figSource.Count, figShown == mid + 1);
+                    Wait(300); Snap(folder, "geste-figer" + ext.Replace('.', '-'));
+                    Press(El<Button>("BtnFigeOk"));
+                    for (int i = 0; i < 150 && figing; i++) Wait(100);
+                    Wait(700);
+                    string png = WallStill.Of(cfg, froze);
+                    cfg.Save(); // la capture n'enregistre rien d'elle-même : on vérifie que l'image survit à une relecture
+                    check("figer " + ext + " : image gardée", png != null && WallStill.Of(GaletConfig.Load(), froze) == png && !El<Border>("FigeBar").IsVisible && (string)El<Button>("BtnFreeze").Content == "Réanimer");
+                    if (png != null) { var b = DecodeImage(png, 9999); log.AppendLine("       " + b.PixelWidth + " x " + b.PixelHeight); }
+                    Snap(folder, "geste-fige" + ext.Replace('.', '-'));
+                    Press(El<Button>("BtnFreeze")); Wait(700);
+                    check("figer " + ext + " : réanimé", WallStill.Of(cfg, froze) == null && (string)El<Button>("BtnFreeze").Content == "Figer");
+                }
+                Press(El<Button>("BtnFreeze")); Wait(300); GoTo("Dock"); Wait(300);
+                check("figer " + ext + " : changer de page annule", !figing);
+                GoTo("Library"); Wait(400);
+            }
             Mouse1(screens[screens.Count - 1].View, MouseLeftButtonDownEvent); Mouse1(screens[screens.Count - 1].View, MouseLeftButtonUpEvent); Wait(250);
             check("choisir un écran", cropScreen == screens.Count - 1);
             El<Slider>("CropZoom").Value = 1.8; Wait(400);

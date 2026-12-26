@@ -1492,7 +1492,7 @@ namespace Galet
                     ClickApp(it);
                     break;
                 case ItemKind.Claude:
-                    ClaudeUsage.Refresh();
+                    ClaudeUsage.Refresh(true);
                     break;
                 case ItemKind.Trash:
                     RecycleBin.Open();

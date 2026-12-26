@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -227,8 +227,14 @@ namespace Galet
         {
             if (currentPage == null || screens.Count == 0) return;
             string file = StageFile();
+            if (figing)
+            {
+                if (string.Equals(file, figFile, StringComparison.OrdinalIgnoreCase)) return; // la scène montre l'image en cours de choix
+                StopFiging();
+            }
+            string still = WallStill.Of(cfg, file);
             bool active = string.Equals(file, cfg.AnimatedWallpaper, StringComparison.OrdinalIgnoreCase) && ShotReady;
-            string key = (file ?? "") + (active ? "|actif" : "");
+            string key = (file ?? "") + (still != null ? "|" + still : active ? "|actif" : "");
             foreach (var s in screens)
             {
                 if (cropDragging || cropSave.IsEnabled) break; // un geste est en cours : il fait foi
@@ -247,12 +253,12 @@ namespace Galet
                     Shimmer();
                     var main = screens[0];
                     double aspect = main.Aspect;
-                    int width = (int)Math.Min(2560, Math.Max(1280, main.Mon.right - main.Mon.left));
-                    pictureWorker.Run(() => LoadPicture(file, active, aspect, width), p =>
+                    int width = (int)Math.Min(1600, Math.Max(1280, main.Mon.right - main.Mon.left)); // jamais affiché plus grand que ça
+                    pictureWorker.Run(() => LoadPicture(file, still, active, aspect, width), p =>
                     {
                         pictures[key] = p;
                         pictureOrder.Remove(key); pictureOrder.Add(key);
-                        if (pictureOrder.Count > 4) { pictures.Remove(pictureOrder[0]); pictureOrder.RemoveAt(0); } // quatre fonds en mémoire au plus
+                        if (pictureOrder.Count > 2) { pictures.Remove(pictureOrder[0]); pictureOrder.RemoveAt(0); } // deux fonds en mémoire au plus
                         if (stageKey == key) ShowPicture(p);
                     });
                 }
@@ -262,6 +268,20 @@ namespace Galet
             RefreshRings();
             DrawLayers(true);
         }
+
+        /// <summary>Fenêtre réduite : les aperçus en grand sont rendus, puis relus au retour.</summary>
+        void SleepStage(bool on)
+        {
+            if (on == stageAsleep) return;
+            stageAsleep = on;
+            if (on) StopFiging();
+            if (!on) { RefreshStage(); return; }
+            pictures.Clear(); pictureOrder.Clear();
+            picture = null; stageKey = null;
+            foreach (var s in screens) { s.Front.Source = null; s.Back.Source = null; }
+            Memoire.Later(1.5);
+        }
+        bool stageAsleep;
 
         void ShowPicture(StagePicture p)
         {
@@ -282,7 +302,7 @@ namespace Galet
         }
 
         /// <summary>Le fond entier, tel qu'il est vraiment : capture du fond en cours, sinon le fichier, sinon sa vignette. (Hors de l'interface.)</summary>
-        static StagePicture LoadPicture(string file, bool active, double screenAspect, int width)
+        static StagePicture LoadPicture(string file, string still, bool active, double screenAspect, int width)
         {
             var p = new StagePicture();
             if (file == null || !File.Exists(file)) return p;
@@ -293,7 +313,8 @@ namespace Galet
             {
                 if (kind == "scene") web = ScenePackage.Open(file, true).IsWeb;
                 string shot = Path.Combine(GaletConfig.Folder, "fond-anime-image.png");
-                if (active && kind != "image" && File.Exists(shot)) src = DecodeImage(shot, width);
+                if (still != null) { src = DecodeImage(still, width); web = false; }
+                else if (active && kind != "image" && File.Exists(shot)) src = DecodeImage(shot, width);
                 else if (kind == "image" || kind == "gif") src = DecodeImage(file, width);
             }
             catch (Exception ex) { Log.Write("Aperçu du fond : " + ex.Message); }

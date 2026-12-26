@@ -57,8 +57,8 @@ namespace Galet
                 cfg.AnimatedWallpaper = "";
                 cfg.StartWithWindows = false;
                 try { CursorThemes.Restore(cfg); } catch { } // curseurs de Windows
-                ClaudeLien.Disconnect(); // notre ligne d'état dans Claude Code
-                cfg.DockClaude = false;
+                ClaudeLien.Forget();
+                cfg.DockClaude = false; cfg.ClaudeAsked = true;
                 foldersEdited = true;
                 Save();
                 if (undo)

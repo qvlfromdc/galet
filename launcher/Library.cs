@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -51,13 +51,39 @@ namespace Galet
 
         // ================================================================== Câblage
 
+        /// <summary>La sélection de Galet. Ces fonds ne peuvent pas être livrés avec l'appli (usage personnel seulement) :
+        /// chacun s'ouvre sur sa page, et Galet propose de le mettre dès qu'il est téléchargé.</summary>
+        static readonly string[][] Picks =
+        {
+            new[] { "Katana noir et blanc", "minimalist-black-and-white-katana-live-wallpaper-hwa6" },
+            new[] { "Épée bleue dans les fleurs", "blue-sword-in-flower-field-live-wallpaper-spvq" },
+            new[] { "Yeux roses", "glowing-pink-eyes-live-wallpaper-4m8q" },
+            new[] { "Porsche à la plage", "porsche-on-sunny-beach-live-wallpaper-hdhg" },
+            new[] { "Bison dans la prairie", "grazing-bison-in-prairie-live-wallpaper-2eth" },
+            new[] { "Golden Gate", "golden-gate-bridge-san-francisco-live-wallpaper-6wct" },
+            new[] { "Tramway, jour, nuit et pluie", "tram-window-day-night-rain_hx7y" }
+        };
+
+        void OpenSite(string page, bool one)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://www.desktophut.com/" + page) { UseShellExecute = true });
+                if (one) Toast("Télécharge-le : Galet te proposera de le mettre");
+            }
+            catch (Exception ex) { Log.Write("Chercher un fond : " + ex.Message); Toast("Impossible d'ouvrir le navigateur", false); }
+        }
+
         void WireLibrary()
         {
             El<Button>("BtnAddWallpaper").Click += delegate { AddWallpapersFromDialog(); };
             El<Button>("BtnFindWallpaper").Click += delegate
             {
-                try { Process.Start(new ProcessStartInfo("https://www.desktophut.com/popular-live-wallpapers") { UseShellExecute = true }); }
-                catch (Exception ex) { Log.Write("Chercher un fond : " + ex.Message); Toast("Impossible d'ouvrir le navigateur", false); }
+                var menu = new ContextMenu();
+                foreach (var w in Picks) { var link = w[1]; menu.Items.Add(Entry("\uE896", w[0], () => OpenSite(link, true))); }
+                menu.Items.Add(new Separator());
+                menu.Items.Add(Entry("\uE721", "Voir tous les fonds", () => OpenSite("popular-live-wallpapers", false)));
+                OpenMenu(menu, El<Button>("BtnFindWallpaper"));
             };
             El<Button>("BtnDisableWallpaper").Click += delegate
             {
@@ -207,6 +233,12 @@ namespace Galet
             bool there = File.Exists(file), active = string.Equals(file, cfg.AnimatedWallpaper, StringComparison.OrdinalIgnoreCase);
             var menu = new ContextMenu();
             if (!active) menu.Items.Add(Entry("\uE73E", "Appliquer", () => Apply(file), there));
+            if (CanFreeze(file) && string.Equals(file, selected, StringComparison.OrdinalIgnoreCase))
+            {
+                bool still = WallStill.Of(cfg, file) != null;
+                menu.Items.Add(Entry("\uE769", still ? "Figer sur une autre image" : "Figer sur une image", StartFiging));
+                if (still) menu.Items.Add(Entry("\uE768", "Réanimer", () => Unfreeze(file)));
+            }
             menu.Items.Add(Entry("\uE946", "Détails", () => ShowProperties(file)));
             menu.Items.Add(Entry("\uE838", "Afficher le fichier", () => Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + file + "\"") { UseShellExecute = true }), there));
             menu.Items.Add(new Separator());
@@ -237,12 +269,24 @@ namespace Galet
                     if (!IsSupported(f)) continue;
                     if (cfg.BundledAdded.Any(p => string.Equals(p, f, StringComparison.OrdinalIgnoreCase))) continue;
                     cfg.BundledAdded.Add(f);
-                    if (!cfg.Library.Any(p => string.Equals(p, f, StringComparison.OrdinalIgnoreCase))) cfg.Library.Insert(0, f);
+                    if (!cfg.Library.Any(p => SameWallpaper(p, f))) cfg.Library.Insert(0, f);
                     changed = true;
                 }
                 if (changed) cfg.Save();
             }
             catch { }
+        }
+
+        /// <summary>Même fichier, ou copie identique déjà choisie par l'utilisateur : pas de doublon dans la bibliothèque.</summary>
+        static bool SameWallpaper(string a, string b)
+        {
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            try
+            {
+                var x = new FileInfo(a);
+                return x.Exists && x.Length == new FileInfo(b).Length && File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b));
+            }
+            catch { return false; }
         }
 
         void RefreshLibrary()
@@ -373,12 +417,18 @@ namespace Galet
 
             bool active = string.Equals(selected, cfg.AnimatedWallpaper, StringComparison.OrdinalIgnoreCase), there = File.Exists(selected);
             El<TextBlock>("DetailName").Text = NiceName(selected);
-            El<TextBlock>("DetailType").Text = !there ? "Fichier introuvable" : KindLabel(KindOf(selected)) +
+            bool still = WallStill.Of(cfg, selected) != null;
+            El<TextBlock>("DetailType").Text = !there ? "Fichier introuvable" : KindLabel(KindOf(selected)) + (!still ? "" : KindOf(selected) == "gif" ? " figé" : " figée") +
                 (active ? screens.Count > 2 ? ", sur tous tes écrans" : screens.Count == 2 ? ", sur tes deux écrans" : ", sur ton écran" : ". Simple aperçu pour l’instant.");
             var apply = El<Button>("BtnApply");
             apply.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
             apply.IsEnabled = there;
             El<Button>("BtnDisableWallpaper").Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            var freeze = El<Button>("BtnFreeze");
+            freeze.Visibility = CanFreeze(selected) ? Visibility.Visible : Visibility.Collapsed;
+            freeze.IsEnabled = !figing;
+            freeze.Content = still ? "Réanimer" : "Figer";
+            freeze.ToolTip = still ? "Relancer l’animation" : "Arrêter le fond sur l’image de ton choix";
         }
 
         FrameworkElement PropRow(string label, string value)
@@ -402,6 +452,7 @@ namespace Galet
             if (niceNames.TryGetValue(file, out name)) return name;
             name = Path.GetFileNameWithoutExtension(file);
             if (!File.Exists(file)) return name;
+            if (string.Equals(Path.GetDirectoryName(file), Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fonds"), StringComparison.OrdinalIgnoreCase)) return niceNames[file] = name.Replace("de koi", "de koï"); // livré avec Galet : déjà bien nommé
             try
             {
                 string title = KindOf(file) == "scene" ? ScenePackage.Open(file, true).Title : null;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -104,6 +104,8 @@ namespace Galet
         public bool DockMedia { get; set; }
         /// <summary>Jauge des limites Claude dans le dock (visible seulement si Claude Code est connecté sur ce PC).</summary>
         public bool DockClaude { get; set; }
+        /// <summary>La jauge s'est déjà mise toute seule, ou la personne a choisi : Galet n'y touche plus.</summary>
+        public bool ClaudeAsked { get; set; }
         /// <summary>Win + V : historique du presse-papiers de Galet.</summary>
         public bool ClipboardHistory { get; set; }
         /// <summary>Glisser une fenêtre contre un bord de l'écran la cale en moitié, quart ou plein écran.</summary>
@@ -135,6 +137,7 @@ namespace Galet
         public Dictionary<string, string> WidgetPositions { get; set; }
         /// <summary>Cadrage des fonds par écran (voir WallCrop) : « fichier|écran » → « x;y;zoom ».</summary>
         public Dictionary<string, string> WallpaperCrops { get; set; }
+        public Dictionary<string, string> WallpaperStills { get; set; }
         /// <summary>Taille des widgets (1 = 100 %, de 0.7 à 1.5).</summary>
         public double WidgetScale { get; set; }
         /// <summary>"column" (colonne alignée automatiquement) ou "free" (placement libre à la souris).</summary>
@@ -219,7 +222,7 @@ namespace Galet
             BundledAdded = new List<string>();
             ShowTopBar = false;
             DockMedia = true;
-            DockClaude = false; // ajoute une ligne d'état à Claude Code : seulement si la personne le demande
+            DockClaude = false; // s'allume toute seule si Claude Code est connecté sur ce PC (voir ClaudeUsage.cs)
             DockTrash = true;
             ClipboardHistory = WindowSnap = GenieEffect = WallpaperTint = true;
             WidgetClock = WidgetWeather = WidgetCalendar = WidgetSystem = WidgetMusic = true;
@@ -228,6 +231,7 @@ namespace Galet
             WeatherCity = "";
             WidgetPositions = new Dictionary<string, string>();
             WallpaperCrops = new Dictionary<string, string>();
+            WallpaperStills = new Dictionary<string, string>();
             WidgetScale = 1.0;
             WidgetLayout = "column";
             WidgetSide = "right";
@@ -405,6 +409,7 @@ namespace Galet
             if (c.Library == null) c.Library = new List<string>();
             if (c.BundledAdded == null) c.BundledAdded = new List<string>();
             if (c.WallpaperCrops == null) c.WallpaperCrops = new Dictionary<string, string>();
+            if (c.WallpaperStills == null) c.WallpaperStills = new Dictionary<string, string>();
             if (c.WidgetPositions == null) c.WidgetPositions = new Dictionary<string, string>();
             if (c.WeatherCity == null) c.WeatherCity = "";
             if (c.WidgetScale < 0.7 || c.WidgetScale > 1.5) c.WidgetScale = 1.0;

@@ -61,9 +61,77 @@ namespace Galet
                 string f = CachedPath(source);
                 f = f.Substring(0, f.Length - 4) + string.Format(System.Globalization.CultureInfo.InvariantCulture, "-{0}x{1}-{2:0.####}_{3:0.####}_{4:0.###}.mp4",
                     screen.right - screen.left, screen.bottom - screen.top, c.X, c.Y, c.Zoom);
+                if (File.Exists(f)) return f;
+                f = Sized(f);
                 return File.Exists(f) ? f : null;
             }
             catch { return null; }
+        }
+
+        /// <summary>Nom des versions préparées automatiquement (celles faites à la main passent avant et ne sont jamais effacées).</summary>
+        static string Sized(string smooth) { return smooth.Substring(0, smooth.Length - 4) + "-a.mp4"; }
+
+        /// <summary>
+        /// Copie de la vidéo à la taille et au cadrage exacts d'un écran, même cadence, très haut débit.
+        /// Renvoie false si elle n'apporterait rien (vidéo déjà petite) ou si le disque est presque plein.
+        /// </summary>
+        public static async Task<bool> SizeAsync(string wallpaper, string playing, Native.RECT screen)
+        {
+            var inFile = await StorageFile.GetFileFromPathAsync(playing);
+            var src = await MediaEncodingProfile.CreateFromFileAsync(inFile);
+            var shown = await inFile.Properties.GetVideoPropertiesAsync();
+            double vw = shown.Width, vh = shown.Height;
+            if (vw <= 0 || vh <= 0 || src.Video == null || (int)shown.Orientation != 0) return false;
+            uint num = src.Video.FrameRate.Numerator, den = src.Video.FrameRate.Denominator;
+            if (num == 0 || den == 0) return false;
+
+            // Deux lignes de plus que l'écran, comme les versions fluides (voir MfVideo.Crop).
+            uint w = (uint)(screen.right - screen.left), h = (uint)(screen.bottom - screen.top) + 2;
+            w -= w % 2; h -= h % 2;
+            if (vw * vh < (double)w * h * 1.3) return false;
+
+            var c = WallCrop.Of(Shell.Cfg, wallpaper, screen) ?? new WallCrop();
+            var seen = WallCrop.Visible(c, vw / vh, (double)w / h);
+            string target = CachedPath(wallpaper);
+            target = Sized(target.Substring(0, target.Length - 4) + string.Format(System.Globalization.CultureInfo.InvariantCulture, "-{0}x{1}-{2:0.####}_{3:0.####}_{4:0.###}.mp4",
+                screen.right - screen.left, screen.bottom - screen.top, c.X, c.Y, c.Zoom));
+            string folderPath = Path.GetDirectoryName(target);
+            if (new DriveInfo(Path.GetPathRoot(folderPath)).AvailableFreeSpace < 3L << 30) return false;
+            string temp = target + ".part.mp4";
+            var folder = await StorageFolder.GetFolderFromPathAsync(folderPath);
+            var outFile = await folder.CreateFileAsync(Path.GetFileName(temp), CreationCollisionOption.ReplaceExisting);
+
+            double fps = (double)num / den;
+            var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
+            profile.Audio = null;
+            profile.Video.Width = w; profile.Video.Height = h;
+            profile.Video.FrameRate.Numerator = num; profile.Video.FrameRate.Denominator = den;
+            profile.Video.PixelAspectRatio.Numerator = 1; profile.Video.PixelAspectRatio.Denominator = 1;
+            profile.Video.ProfileId = H264ProfileIds.High;
+            profile.Video.Bitrate = (uint)Math.Max(12e6, Math.Min(80e6, w * (double)h * fps * 0.25));
+
+            var cut = new Windows.Media.Effects.VideoTransformEffectDefinition
+            {
+                CropRectangle = new Windows.Foundation.Rect(Math.Max(0, seen.X) * vw, Math.Max(0, seen.Y) * vh, Math.Min(1, seen.Width) * vw, Math.Min(1, seen.Height) * vh),
+                OutputSize = new Windows.Foundation.Size(w, h),
+                ProcessingAlgorithm = Windows.Media.Transcoding.MediaVideoProcessingAlgorithm.MrfCrf444
+            };
+            var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true, AlwaysReencode = true };
+            transcoder.AddVideoEffect(cut.ActivatableClassId, true, cut.Properties);
+            var prepared = await transcoder.PrepareFileTranscodeAsync(inFile, outFile, profile);
+            if (!prepared.CanTranscode)
+            {
+                try { await outFile.DeleteAsync(); } catch { }
+                throw new InvalidOperationException(Reason(prepared.FailureReason));
+            }
+            await prepared.TranscodeAsync();
+            if (new FileInfo(temp).Length < 10000) { try { File.Delete(temp); } catch { } throw new InvalidOperationException("copie vide"); }
+
+            // Anciens cadrages du même fond sur un écran de cette taille : remplacés par celui-ci.
+            string name = Path.GetFileName(target), start = string.Join("-", name.Split('-'), 0, 2) + "-";
+            foreach (var old in Directory.GetFiles(folderPath, start + "*-a.mp4")) try { File.Delete(old); } catch { }
+            File.Move(temp, target);
+            return true;
         }
 
         /// <summary>Efface les versions allégées des fonds qui ne sont plus dans la bibliothèque.</summary>

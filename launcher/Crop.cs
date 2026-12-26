@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -109,7 +109,7 @@ namespace Galet
             bool fits = picture != null && s.Crop.Zoom < 1.005 && Math.Abs(picture.Aspect - s.Aspect) < 0.01;
             El<TextBlock>("CropHint").Text = fits ? "Zoome pour pouvoir cadrer" : "Glisse l’image pour la cadrer";
             El<Button>("BtnCropAuto").Visibility = s.Auto ? Visibility.Collapsed : Visibility.Visible;
-            bool show = currentPage == "Library" && selected != null && File.Exists(selected);
+            bool show = currentPage == "Library" && selected != null && !figing && File.Exists(selected);
             var bar = El<Border>("CropBar");
             if (show == cropBarShown) return;
             cropBarShown = show;

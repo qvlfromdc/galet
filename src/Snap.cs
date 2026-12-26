@@ -397,17 +397,25 @@ namespace Galet
             // Appelé 140 fois par seconde pendant qu'on déplace une fenêtre : on n'anime qu'au changement.
             if (preview == null || !previewShown) return;
             previewShown = false;
-            FadeOut(preview, 90, delegate { return previewShown; });
+            FadeOut(preview, 90, delegate { return previewShown; }, true);
         }
 
         /// <summary>Fondu, puis fenêtre vraiment cachée : un grand calque transparent laissé au-dessus de tout coûte pour rien.</summary>
-        static void FadeOut(Window w, int ms, Func<bool> shownAgain)
+        static void FadeOut(Window w, int ms, Func<bool> shownAgain, bool shrink = false)
         {
             try
             {
                 w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(ms)));
                 var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms + 80) };
-                t.Tick += delegate { t.Stop(); if (!shownAgain()) Native.ShowWindow(new WindowInteropHelper(w).Handle, Native.SW_HIDE); };
+                t.Tick += delegate
+                {
+                    t.Stop();
+                    if (shownAgain()) return;
+                    var h = new WindowInteropHelper(w).Handle;
+                    Native.ShowWindow(h, Native.SW_HIDE);
+                    // Une fenêtre transparente garde son image en mémoire même cachée : on la réduit à rien.
+                    if (shrink) Native.SetWindowPos(h, IntPtr.Zero, -30000, -30000, 10, 10, 0x0004 /*NOZORDER*/ | 0x0010 /*NOACTIVATE*/);
+                };
                 t.Start();
             }
             catch { }

@@ -1,3 +1,10 @@
+# 202612261916 | 26 décembre 2026
+Figer un fond : Choisis l'image exacte d'une vidéo ou d'un GIF et garde-la fixe avec le bouton Figer. Réanimer relance l'animation.
+Nouveaux fonds : Le bassin de koï est déjà dans ta bibliothèque, et Chercher un fond propose une sélection à télécharger.
+Encoche et musique : Le temps du morceau avance même quand l'appli de musique ne le donne pas bien, et la pochette suit le bon titre.
+Bien plus léger : Les fonds vidéo sont préparés à la taille exacte de ton écran, et Galet rend la mémoire dont il ne se sert plus.
+Fond coupé pendant les jeux : Dès qu'un jeu ou un film passe en plein écran, le fond s'arrête et libère sa mémoire. Il revient quand tu quittes.
+Jauge Claude automatique : Si Claude Code est connecté sur ton PC, ta limite s'affiche toute seule dans le dock et se met à jour sans rien ouvrir.
 # 202612252345 | 25 décembre 2026
 Encoche en haut de l'écran : Musique, téléchargements, batterie du casque et limite Claude. Un clic l'ouvre, la molette règle le son, un clic sur la barre avance dans le morceau. Taille et forme dans la page Bureau.
 Notifications regroupées : Une pile par appli, qui se déplie d'un clic.

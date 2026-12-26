@@ -65,7 +65,8 @@ namespace Galet
                 bi.CacheOption = BitmapCacheOption.OnLoad;
                 bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                 bi.UriSource = new Uri(path);
-                bi.DecodePixelWidth = Math.Max(800, monitorWidthPx); // pleine résolution : le verre reste net et sans scintillement
+                // Le verre est flouté à 35 % de sa taille : la moitié des pixels suffit (sauf image « centrée », affichée à sa taille).
+                bi.DecodePixelWidth = Math.Max(800, style == "0" ? monitorWidthPx : monitorWidthPx / 2);
                 bi.EndInit();
                 bi.Freeze();
                 wallpaper = bi;

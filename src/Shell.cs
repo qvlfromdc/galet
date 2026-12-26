@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -44,8 +44,9 @@ namespace Galet
             Try("Musique en cours", NowPlaying.Start);
             Try("Limite Claude", ClaudeUsage.Start);
             try { Badges.Start(); } catch (Exception ex) { Log.Write("Pastilles : " + ex.Message); }
-            FullscreenWatch.Changed += delegate (IntPtr mon) { foreach (var d in docks) d.ApplyFullscreen(mon); if (island != null) island.ApplyFullscreen(mon); };
+            FullscreenWatch.Changed += delegate (IntPtr mon) { foreach (var d in docks) d.ApplyFullscreen(mon); if (island != null) island.ApplyFullscreen(mon); Live.OnFullscreen(mon != IntPtr.Zero); };
             Try("Plein écran", FullscreenWatch.Start);
+            Memoire.Later(25); // les images du démarrage ne servent plus
             // Touche Windows seule : menu de Galet (sur l'écran où se trouve la souris, sinon le premier dock).
             WinKey.Tapped += delegate
             {
@@ -354,7 +355,7 @@ namespace Galet
             Genie.Apply();
             WindowLook.Apply(); Bubbles.Apply(); DesktopMenu.Apply(); RestScreen.SyncLockImage();
             RecycleBin.Apply(Cfg);
-            if (Cfg.DockClaude != ClaudeUsage.Available) ClaudeUsage.Refresh(); // jauge allumée ou éteinte dans les réglages
+            if (Cfg.DockClaude != ClaudeUsage.Available) ClaudeUsage.Refresh(true); // jauge allumée ou éteinte dans les réglages
 
             if (Cfg.HideWindowsTaskbar && !Program.KeepTaskbar) WindowsTaskbar.Hide();
             else WindowsTaskbar.Restore();
@@ -365,7 +366,7 @@ namespace Galet
             {
                 if (Live.IsActive) RemoveWallpaper();
             }
-            else if (!string.Equals(want, Live.CurrentPath, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(want))
+            else if ((!string.Equals(want, Live.CurrentPath, StringComparison.OrdinalIgnoreCase) || WallStill.Of(Cfg, want) != Live.StillPath) && System.IO.File.Exists(want))
                 SetWallpaper(want);
             ApplyWallpaperCrops();
 
@@ -390,7 +391,7 @@ namespace Galet
         {
             var parts = new List<string>();
             foreach (var m in Monitors.All()) { var c = Live.CropFor(m); parts.Add(c == null ? "-" : c.X + ";" + c.Y + ";" + c.Zoom); }
-            string key = Live.CurrentPath + "|" + string.Join("|", parts.ToArray());
+            string key = Live.CurrentPath + "|" + Live.StillPath + "|" + string.Join("|", parts.ToArray());
             if (key == cropsKey) return;
             cropsKey = key;
             Live.ApplyCrops();
@@ -558,6 +559,7 @@ namespace Galet
         {
             try
             {
+                Memoire.Later(20);
                 Glass.Invalidate();
                 Accent.Refresh();
                 foreach (var d in docks) d.OnPreferenceChanged(UserPreferenceCategory.Desktop);

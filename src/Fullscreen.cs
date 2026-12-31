@@ -133,7 +133,7 @@ namespace Galet
         static readonly HashSet<string> Tools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "SnippingTool", "ScreenClippingHost", "ScreenSketch", "NVIDIA Overlay", "NVIDIA Share", "nvcontainer", "Medal", "MedalEncoder", "GameBar", "GameBarFTServer",
-            "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "LockApp", "explorer", "ShareX", "Lightshot", "Greenshot", "Galet"
+            "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "LockApp", "explorer", "ShareX", "Lightshot", "Greenshot", "Galet", "GaletDock"
         };
 
         [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);

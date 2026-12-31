@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Windows;
 using System.Windows.Markup;
@@ -20,6 +20,19 @@ namespace Galet
         [STAThread]
         static int Main(string[] args)
         {
+            // L'explorateur de fichiers : un programme à part, le dock n'est pas concerné.
+            int files = Array.IndexOf(args, "--fichiers");
+            if (files >= 0) return ExploFenetre.Start(files + 1 < args.Length ? args[files + 1] : null);
+
+            // Un dossier ouvert d'un double-clic (voir FolderLink).
+            int folder = Array.IndexOf(args, "--dossier");
+            if (folder >= 0)
+            {
+                string path = folder + 1 < args.Length ? FolderLink.Clean(args[folder + 1]) : null;
+                if (path != null && WindowsExplorer.Navigate(path)) return 0;
+                return ExploFenetre.Start(path);
+            }
+
             KeepTaskbar = Array.IndexOf(args, "--garder-barre") >= 0;
             bool quit = args.Length > 0 && (args[0] == "--quitter" || args[0] == "--quit");
 
@@ -108,7 +121,7 @@ namespace Galet
             catch (Exception ex) { Log.Write("Relance impossible : " + ex.Message); return false; }
         }
 
-        const string Styles = @"
+        internal const string Styles = @"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
                     xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
   <Style TargetType='ContextMenu'>

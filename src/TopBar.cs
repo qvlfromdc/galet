@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -305,7 +305,7 @@ namespace Galet
             string exe = targetExe;
             if (t == IntPtr.Zero)
             {
-                cm.Items.Add(Item("Ouvrir l'Explorateur", delegate { Process.Start("explorer.exe"); }));
+                cm.Items.Add(Item("Ouvrir l'Explorateur", delegate { WindowTracker.OpenFiles(); }));
                 cm.Items.Add(Item("Paramètres Windows", delegate { Process.Start(new ProcessStartInfo("ms-settings:") { UseShellExecute = true }); }));
                 cm.Items.Add(Item("Réglages de Galet…", delegate { Shell.OpenSettings(); }));
             }

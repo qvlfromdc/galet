@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -363,7 +363,7 @@ namespace Galet
         FrameworkElement PreviewIcon(AppWindow w, double size)
         {
             var it = items.FirstOrDefault(i => i.Key == previewKey);
-            var app = it != null && it.Pinned != null && !it.Pinned.IsFolder() ? it.Pinned : new PinnedApp { Name = w.Title, Path = w.ExePath };
+            var app = it != null && it.Pinned != null && !it.Pinned.IsFolder() ? it.Pinned : Dock.Pin(w.Title, w.ExePath);
             try { return MiniIcon(app, size); } catch { return null; }
         }
 

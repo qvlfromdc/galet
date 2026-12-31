@@ -1,3 +1,9 @@
+﻿# 202612310111 | 31 décembre 2026
+Dossiers : Un dossier ouvert depuis le bureau ou une autre appli s'ouvre dans l'explorateur de Galet. Pour l'éviter : clic droit sur l'icône Explorateur du dock.
+Dock plus solide : Il tient toujours dans l'écran même avec beaucoup d'applis, ne se bloque plus quand une appli plante, et te prévient si une appli ne s'ouvre pas.
+Nouvel explorateur de fichiers : L'icône Explorateur du dock ou Windows + E ouvre celui de Galet : grandes miniatures, vidéos et photos classées par mois. Celui de Windows reste dans le clic droit.
+Aperçu à droite : Lis une vidéo sans l'ouvrir, partage, copie, renomme ou supprime d'un clic.
+Annuler : Un fichier supprimé, déplacé ou renommé par erreur se remet en place d'un bouton.
 # 202612261916 | 26 décembre 2026
 Figer un fond : Choisis l'image exacte d'une vidéo ou d'un GIF et garde-la fixe avec le bouton Figer. Réanimer relance l'animation.
 Nouveaux fonds : Le bassin de koï est déjà dans ta bibliothèque, et Chercher un fond propose une sélection à télécharger.

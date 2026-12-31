@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -68,6 +68,7 @@ namespace Galet
 
         public static void Launch(StartApp a)
         {
+            if (string.Equals(a.Id, "Microsoft.Windows.Explorer", StringComparison.OrdinalIgnoreCase)) { WindowTracker.OpenFiles(); return; }
             try { Process.Start(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + a.Id) { UseShellExecute = false }); }
             catch (Exception ex) { Log.Write("Lancement de " + a.Name + " : " + ex.Message); }
         }

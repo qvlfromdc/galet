@@ -21,6 +21,7 @@ namespace Galet
         static readonly List<Dock> docks = new List<Dock>();
         static string monitorsKey = "";
         static bool dockedOnAll;
+        static int lastWinE = Environment.TickCount - 10000;
         static DispatcherTimer timer;
 
         public static void Start(Application app)
@@ -57,8 +58,16 @@ namespace Galet
                 target.ToggleStartFromKey();
             };
             // Win + V : presse-papiers de Galet.
+            // Win + E : explorateur de Galet.
             WinKey.Combo = delegate (uint vk)
             {
+                if (vk == 0x45)
+                {
+                    // Touche gardée enfoncée : une seule fenêtre.
+                    int now = Environment.TickCount, since = unchecked(now - lastWinE); lastWinE = now;
+                    if (since < 0 || since > 700) App.Dispatcher.BeginInvoke(new Action(WindowTracker.OpenFiles));
+                    return true;
+                }
                 if (vk != 0x56 || !Cfg.ClipboardHistory || docks.Count == 0) return false;
                 App.Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -73,10 +82,12 @@ namespace Galet
             Try("Touche Windows", WinKey.Start);
             // Le dock d'abord ; le reste arrive ensuite, un morceau à la fois, entre deux images :
             // rien ne fige l'animation d'arrivée.
+            Try("Icône Explorateur", delegate { if (Cfg.PinExplorer()) Cfg.Save(); });
             Try("Dock", BuildDocks);
             Soon("Widgets", BuildExtras);
             Soon("Dossiers", BuildFolders);
             Soon("Corbeille", delegate { RecycleBin.Apply(Cfg); });
+            Soon("Dossiers de Windows", delegate { FolderLink.Apply(!Cfg.FoldersInWindows); });
             Soon("Téléchargements", TaskProgress.Start);              // affichés sur les icônes du dock
             Soon("Presse-papiers", ClipHistory.Start);
             Soon("Fenêtres calées", Snap.Start);
@@ -162,6 +173,7 @@ namespace Galet
                 Snap.Stop();
                 Genie.Stop();
                 WindowLook.Stop(); Bubbles.Stop(); DesktopMenu.Stop(); RestScreen.Stop(); WallpaperCatcher.Stop();
+                try { FolderLink.Off(); } catch (Exception ex) { Log.Write("Dossiers de Windows : " + ex.Message); }
                 RecycleBin.Restore(Cfg, false); // sans le dock, la corbeille retrouve sa place sur le bureau
                 foreach (var d in docks) d.Close();
                 docks.Clear();
@@ -239,9 +251,11 @@ namespace Galet
 
         static void BuildExtras()
         {
+            var screens = Monitors.All();
+            if (screens.Count == 0) return; // aucun écran (veille, bureau à distance) : refait au retour de l'écran
             CloseExtras();
             extrasKey = ExtrasKeyOf();
-            var primary = Monitors.All()[0];
+            var primary = screens[0];
             var t = System.Diagnostics.Stopwatch.StartNew();
             long islandMs = 0;
             try
@@ -269,11 +283,13 @@ namespace Galet
 
         static void BuildFolders()
         {
+            var screens = Monitors.All();
+            if (screens.Count == 0) return;
             if (folders != null) { folders.Close(); folders = null; }
             FolderPanel.Close();
             try
             {
-                folders = new DesktopFolderManager(Monitors.All()[0]);
+                folders = new DesktopFolderManager(screens[0]);
                 folders.Start();
                 foldersKey = DesktopFolderManager.KeyOf(Cfg);
                 var made = folders;
@@ -309,10 +325,15 @@ namespace Galet
             App.Dispatcher.BeginInvoke(new Action(delegate
             {
                 var mons = Monitors.All();
-                if (KeyOf(mons) != monitorsKey) { BuildDocks(); BuildExtras(); BuildFolders(); }   // écran branché / débranché / déplacé
-                else foreach (var d in docks) d.Reposition(true);
-                Live.RefreshMonitors();
-                WindowsTaskbar.KeepHidden();
+                if (mons.Count == 0) return; // écran éteint ou session à distance : Windows prévient de nouveau à son retour
+                // Chaque étape à part : si l'une échoue, les autres se font quand même.
+                if (KeyOf(mons) != monitorsKey) // écran branché / débranché / déplacé
+                {
+                    Try("Écrans, dock", BuildDocks); Try("Écrans, encoche", BuildExtras); Try("Écrans, dossiers", BuildFolders);
+                }
+                else Try("Écrans, place du dock", delegate { foreach (var d in docks) d.Reposition(true); });
+                Try("Écrans, fond", Live.RefreshMonitors);
+                Try("Écrans, barre Windows", delegate { WindowsTaskbar.KeepHidden(); });
             }), DispatcherPriority.Background);
         }
 

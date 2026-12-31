@@ -201,6 +201,21 @@ namespace Galet
         public bool LockScreenSync { get; set; }
         /// <summary>Les nouveautés d'apparence ont reçu leurs valeurs par défaut (réglages créés avant leur arrivée).</summary>
         public bool LookDefaults { get; set; }
+        /// <summary>L'icône Explorateur a déjà été proposée dans le dock : si la personne la retire, elle ne revient pas.</summary>
+        public bool ExplorerPinned { get; set; }
+        /// <summary>Vrai si on préfère que les dossiers ouverts d'un double-clic restent dans l'explorateur de Windows.</summary>
+        public bool FoldersInWindows { get; set; }
+
+        /// <summary>Une seule fois : pose l'icône Explorateur au début du dock si elle n'y est pas. Renvoie true si les réglages ont changé.</summary>
+        public bool PinExplorer()
+        {
+            if (ExplorerPinned) return false;
+            ExplorerPinned = true;
+            Func<PinnedApp, bool> isIt = p => p != null && string.Equals(p.Path, WindowTracker.ExplorerPath, StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(p.Arguments);
+            if (!Pinned.Any(p => isIt(p) || p.IsFolder() && p.Items.Any(isIt)))
+                Pinned.Insert(0, new PinnedApp { Name = "Explorateur", Path = WindowTracker.ExplorerPath });
+            return true;
+        }
         /// <summary>Petits sons dans le lanceur.</summary>
         public bool UiSounds { get; set; }
         /// <summary>Animation en caractères à l'ouverture du lanceur.</summary>
@@ -264,6 +279,34 @@ namespace Galet
         public static string FilePath { get { return System.IO.Path.Combine(Folder, "config.json"); } }
 
         static readonly System.Text.RegularExpressions.Regex versioned = new System.Text.RegularExpressions.Regex(@"^[A-Za-z]+-(\d+(\.\d+){1,3})$");
+
+        /// <summary>
+        /// Appli du Microsoft Store : son fichier ne se lance pas toujours directement, il faut passer par son identifiant Windows.
+        /// Renvoie « shell:AppsFolder\\… », ou null (appli classique, ou identifiant pas trouvé à coup sûr).
+        /// </summary>
+        public static string StoreLaunch(string path, Func<List<string>> startIds)
+        {
+            var m = string.IsNullOrEmpty(path) ? System.Text.RegularExpressions.Match.Empty : storeApp.Match(path);
+            if (!m.Success) return null;
+            // L'appli tourne : Windows donne son identifiant exact.
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+                using (p)
+                {
+                    if (!string.Equals(WindowTracker.ProcessPath((uint)p.Id), path, StringComparison.OrdinalIgnoreCase)) continue;
+                    IntPtr h = Native.OpenProcess(0x1000 /*QUERY_LIMITED_INFORMATION*/, false, (uint)p.Id);
+                    if (h == IntPtr.Zero) continue;
+                    try
+                    {
+                        var sb = new StringBuilder(512); uint n = 512;
+                        if (Native.GetApplicationUserModelId(h, ref n, sb) == 0 && sb.Length > 0) return @"shell:AppsFolder\" + sb;
+                    }
+                    finally { Native.CloseHandle(h); }
+                }
+            // Sinon la liste des applis de Windows, seulement s'il n'y a pas d'hésitation.
+            string family = m.Groups["nom"].Value + "_" + m.Groups["editeur"].Value + "!";
+            var ids = startIds().Where(i => i.StartsWith(family, StringComparison.OrdinalIgnoreCase)).ToList();
+            return ids.Count == 1 ? @"shell:AppsFolder\" + ids[0] : null;
+        }
 
         static readonly System.Text.RegularExpressions.Regex storeApp = new System.Text.RegularExpressions.Regex(
             @"\\WindowsApps\\(?<nom>[^\\_]+)_[^\\_]+_(?<type>[^\\_]*)_[^\\_]*_(?<editeur>[^\\_]+)\\(?<reste>.+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -1034,6 +1077,7 @@ namespace Galet
         public string ExePath;
         public string Title;
         public string Key;
+        public bool Ours;       // fenêtre de l'explorateur de Galet
     }
 
     static class WindowTracker
@@ -1045,11 +1089,14 @@ namespace Galet
         static readonly Dictionary<uint, string> pidPaths = new Dictionary<uint, string>();
         static readonly Dictionary<IntPtr, string> uwpPaths = new Dictionary<IntPtr, string>();
         static readonly uint selfPid = (uint)Process.GetCurrentProcess().Id;
+        /// <summary>L'explorateur de Galet est le même programme que le dock : ses fenêtres se rangent sous l'icône de l'explorateur.</summary>
+        public static readonly string SelfPath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+        public static readonly string ExplorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 
         public static List<AppWindow> GetWindows()
         {
             var list = new List<AppWindow>();
-            if (pidPaths.Count > 500) pidPaths.Clear();
+            var pids = new HashSet<uint>(); var frames = new HashSet<IntPtr>();
 
             Native.EnumWindows(delegate (IntPtr h, IntPtr l)
             {
@@ -1068,19 +1115,44 @@ namespace Galet
                 uint pid;
                 Native.GetWindowThreadProcessId(h, out pid);
                 if (pid == selfPid) return true;
+                pids.Add(pid); frames.Add(h);
 
                 string path = ProcessPath(pid);
+                // L'explorateur de Galet compte comme l'Explorateur Windows : même icône dans le dock.
+                bool ours = path != null && path.StartsWith(SelfPath, StringComparison.OrdinalIgnoreCase);
+                if (ours) path = ExplorerPath;
                 if (path != null && System.IO.Path.GetFileName(path).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
-                    path = UwpPath(h, pid);
+                    path = UwpPath(h, pid, pids);
 
                 var sb = new StringBuilder(len + 1);
                 Native.GetWindowText(h, sb, sb.Capacity);
-                var w = new AppWindow { Handle = h, ExePath = path, Title = sb.ToString() };
+                var w = new AppWindow { Handle = h, ExePath = path, Title = sb.ToString(), Ours = ours };
                 w.Key = path != null ? path.ToLowerInvariant() : "win:" + w.Title;
                 list.Add(w);
                 return true;
             }, IntPtr.Zero);
+            Forget(pids, frames);
             return list;
+        }
+
+        /// <summary>
+        /// Windows réutilise les numéros des programmes fermés : on oublie ceux qui n'ont plus de fenêtre,
+        /// sinon une nouvelle appli pourrait prendre l'icône d'une ancienne.
+        /// </summary>
+        internal static void Forget(HashSet<uint> pids, HashSet<IntPtr> frames)
+        {
+            lock (pidPaths)
+            {
+                foreach (var k in pidPaths.Keys.Where(k => !pids.Contains(k)).ToList()) pidPaths.Remove(k);
+                foreach (var k in uwpPaths.Keys.Where(k => !frames.Contains(k)).ToList()) uwpPaths.Remove(k);
+            }
+        }
+
+        /// <summary>Ouvre l'explorateur de Galet (un programme à part).</summary>
+        public static void OpenFiles()
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SelfPath, "--fichiers") { UseShellExecute = false }); }
+            catch (Exception ex) { Log.Write("Explorateur : " + ex.Message); }
         }
 
         public static string ClassOf(IntPtr h)
@@ -1093,7 +1165,7 @@ namespace Galet
         public static string ProcessPath(uint pid)
         {
             string p;
-            if (pidPaths.TryGetValue(pid, out p)) return p;
+            lock (pidPaths) if (pidPaths.TryGetValue(pid, out p)) return p;
             p = null;
             IntPtr hp = Native.OpenProcess(0x1000 /*QUERY_LIMITED_INFORMATION*/, false, pid);
             if (hp != IntPtr.Zero)
@@ -1102,24 +1174,27 @@ namespace Galet
                 if (Native.QueryFullProcessImageName(hp, 0, sb, ref size)) p = sb.ToString();
                 Native.CloseHandle(hp);
             }
-            pidPaths[pid] = p;
+            if (p != null) lock (pidPaths) pidPaths[pid] = p;
             return p;
         }
 
         /// <summary>Les applis du Store tournent dans ApplicationFrameHost : on cherche le vrai processus dans les fenêtres enfants.</summary>
-        static string UwpPath(IntPtr frame, uint framePid)
+        static string UwpPath(IntPtr frame, uint framePid, HashSet<uint> pids)
         {
             string found = null;
             Native.EnumChildWindows(frame, delegate (IntPtr c, IntPtr l)
             {
                 uint pid;
                 Native.GetWindowThreadProcessId(c, out pid);
-                if (pid != framePid) { found = ProcessPath(pid); return false; }
+                if (pid != framePid) { pids.Add(pid); found = ProcessPath(pid); return false; }
                 return true;
             }, IntPtr.Zero);
-            if (found != null) { uwpPaths[frame] = found; return found; }
             string cached;
-            return uwpPaths.TryGetValue(frame, out cached) ? cached : null;
+            lock (pidPaths)
+            {
+                if (found != null) { uwpPaths[frame] = found; return found; }
+                return uwpPaths.TryGetValue(frame, out cached) ? cached : null;
+            }
         }
 
         public static IntPtr RootOf(IntPtr h)
@@ -1131,12 +1206,13 @@ namespace Galet
 
         public static void Activate(IntPtr h)
         {
-            if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
+            if (Native.IsIconic(h)) Native.ShowWindowAsync(h, Native.SW_RESTORE);
             IntPtr fg = Native.GetForegroundWindow();
             uint dummy;
             uint fgThread = Native.GetWindowThreadProcessId(fg, out dummy);
             uint me = Native.GetCurrentThreadId();
-            bool attached = fgThread != 0 && fgThread != me && Native.AttachThreadInput(me, fgThread, true);
+            // Une appli qui ne répond plus bloquerait aussi le dock : on ne s'y attache pas.
+            bool attached = fgThread != 0 && fgThread != me && !Native.IsHungAppWindow(fg) && !Native.IsHungAppWindow(h) && Native.AttachThreadInput(me, fgThread, true);
             Native.SetForegroundWindow(h);
             Native.BringWindowToTop(h);
             if (attached) Native.AttachThreadInput(me, fgThread, false);
@@ -1514,6 +1590,72 @@ namespace Galet
             var names = new HashSet<string>(cfg.DesktopFolders.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
             if (!names.Contains("Dossier")) return "Dossier";
             for (int i = 2; ; i++) if (!names.Contains("Dossier " + i)) return "Dossier " + i;
+        }
+    }
+
+    /// <summary>
+    /// Les dossiers ouverts d'un double-clic (bureau, autres applis) s'ouvrent dans l'explorateur de Galet.
+    /// Réglage Windows de l'utilisateur seul, posé quand le dock démarre et retiré quand il s'arrête : sans Galet, tout est comme avant.
+    /// </summary>
+    static class FolderLink
+    {
+        const string Verb = "galet", Saved = "GaletAvant";
+        /// <summary>Essais : une autre branche du registre que la vraie.</summary>
+        public static string TestRoot;
+        static string Root { get { return TestRoot ?? @"Software\Classes"; } }
+        static readonly string[] Kinds = { "Directory", "Drive" };
+
+        public static void Apply(bool on) { if (on) On(); else Off(); }
+
+        static void On()
+        {
+            string command = "\"" + WindowTracker.SelfPath + "\" --dossier \"%1\"";
+            foreach (var kind in Kinds)
+                using (var shell = Registry.CurrentUser.CreateSubKey(Root + "\\" + kind + "\\shell"))
+                {
+                    using (var verb = shell.CreateSubKey(Verb))
+                    {
+                        verb.SetValue("", "Ouvrir avec Galet");
+                        verb.SetValue("Icon", WindowTracker.SelfPath + ",0");
+                        using (var c = verb.CreateSubKey("command")) c.SetValue("", command);
+                    }
+                    string before = shell.GetValue("") as string;
+                    if (before == Verb) continue;
+                    if (!string.IsNullOrEmpty(before)) shell.SetValue(Saved, before); else shell.DeleteValue(Saved, false);
+                    shell.SetValue("", Verb);
+                }
+        }
+
+        public static void Off()
+        {
+            foreach (var kind in Kinds)
+            {
+                bool empty = false;
+                using (var shell = Registry.CurrentUser.OpenSubKey(Root + "\\" + kind + "\\shell", true))
+                {
+                    if (shell == null) continue;
+                    var before = shell.GetValue(Saved) as string;
+                    if (shell.GetValue("") as string == Verb)
+                    {
+                        if (before != null) shell.SetValue("", before); else shell.DeleteValue("", false);
+                    }
+                    shell.DeleteValue(Saved, false);
+                    shell.DeleteSubKeyTree(Verb, false);
+                    empty = shell.ValueCount == 0 && shell.SubKeyCount == 0;
+                }
+                if (!empty) continue;
+                Registry.CurrentUser.DeleteSubKey(Root + "\\" + kind + "\\shell", false);
+                using (var k = Registry.CurrentUser.OpenSubKey(Root + "\\" + kind)) empty = k != null && k.ValueCount == 0 && k.SubKeyCount == 0;
+                if (empty) Registry.CurrentUser.DeleteSubKey(Root + "\\" + kind, false);
+            }
+        }
+
+        /// <summary>« C:\ » entre guillemets arrive en « C:" » : on remet le chemin d'aplomb.</summary>
+        public static string Clean(string path)
+        {
+            if (path == null) return null;
+            path = path.Trim().Trim('"');
+            return path.EndsWith(":") ? path + "\\" : path;
         }
     }
 

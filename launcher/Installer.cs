@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -80,7 +80,7 @@ namespace Galet
             return Path.Combine(dir, "Galet.exe");
         }
 
-        static void CloseRunning(string name, string path)
+        internal static void CloseRunning(string name, string path, bool force = true)
         {
             int self = Process.GetCurrentProcess().Id;
             foreach (var p in Process.GetProcessesByName(name))
@@ -92,7 +92,7 @@ namespace Galet
                     // le fichier a pu être renommé en « .ancien-… » pour laisser la place au nouveau
                     if (!file.StartsWith(Path.GetDirectoryName(path), StringComparison.OrdinalIgnoreCase)) continue;
                     p.CloseMainWindow();
-                    if (!p.WaitForExit(2000)) p.Kill();
+                    if (!p.WaitForExit(2000) && force) p.Kill();
                 }
                 catch { }
             }

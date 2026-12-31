@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -379,7 +379,7 @@ namespace Galet
         /// <summary>Choix de rangement d'une appli : chaque dossier du dock, ou un nouveau.</summary>
         void AddFolderChoices(ContextMenu menu, DockItem it)
         {
-            var app = it.Pinned ?? (string.IsNullOrEmpty(it.ExePath) ? null : new PinnedApp { Name = it.Name, Path = it.ExePath });
+            var app = it.Pinned ?? (string.IsNullOrEmpty(it.ExePath) ? null : Pin(it));
             if (app == null) return;
             menu.Items.Add(MenuSep());
             foreach (var f in cfg.Pinned.Where(p => p.IsFolder()).Take(8).ToList())

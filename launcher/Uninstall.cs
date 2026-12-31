@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -74,10 +74,13 @@ namespace Galet
                     for (int i = 0; i < 60 && GaletRunning; i++) Wait(150);
                     if (GaletRunning) problem = "Le dock ne s'est pas arrêté : ferme-le puis relance la désinstallation.";
                 }
+                // Les fenêtres de l'explorateur de Galet ; jamais de force, une copie peut être en cours.
+                if (problem == null) Installer.CloseRunning("GaletDock", Path.Combine(Installer.Dir, "GaletDock.exe"), false);
                 if (problem == null)
                 {
                     // 3. Démarrage automatique et raccourci.
                     try { Startup.Enabled = false; } catch { }
+                    try { FolderLink.Off(); } catch { } // les dossiers se rouvrent avec Windows
                     foreach (var lnk in new[] { "Galet.lnk" })
                         try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), lnk)); } catch { }
 

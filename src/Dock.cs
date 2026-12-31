@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -267,7 +267,7 @@ namespace Galet
         /// <summary>La configuration a changé (ordre, épinglage…) : on reconstruit le contenu.</summary>
         public void Invalidate()
         {
-            if (root != null && Math.Abs(WantedZoom - zoom) > 0.001)
+            if (root != null && Math.Abs(WantedZoom - chosenZoom) > 0.001)
             {
                 ApplyZoom();
                 glassKey = null;
@@ -446,7 +446,7 @@ namespace Galet
         void PositionAppBar()
         {
             if (backHwnd == IntPtr.Zero) return;
-            double sy = Scale().Y;
+            double sy = Monitors.Scale(targetMonitor) * WantedZoom; // bande fixe : elle ne bouge pas quand un dock trop plein rétrécit
             var mon = targetMonitor;
 
             // Réserve une bande en bas de CET écran : les fenêtres agrandies s'arrêtent au-dessus du dock.
@@ -500,21 +500,32 @@ namespace Galet
         }
 
         /// <summary>Taille du dock choisie dans les réglages : tout le dock (icônes, verre, zoom, espace réservé) est agrandi d'un bloc.</summary>
-        double zoom = 1;
+        double zoom = 1, chosenZoom = 1;
 
         static double WantedZoom { get { double z = cfg.DockSize; return z <= 0 ? 1 : Math.Max(0.6, Math.Min(1.5, z)); } }
 
         void ApplyZoom()
         {
-            zoom = WantedZoom;
+            chosenZoom = WantedZoom;
+            // Trop d'applis pour la largeur de l'écran : le dock rétrécit juste ce qu'il faut, et reprend sa taille ensuite.
+            zoom = Fitting(chosenZoom, panelW, (monitorPx.right - monitorPx.left) / Monitors.Scale(targetMonitor));
             root.RenderTransform = Math.Abs(zoom - 1) < 0.001 ? Transform.Identity : new ScaleTransform(zoom, zoom);
             // Le texte reste net une fois agrandi.
             TextOptions.SetTextFormattingMode(root, Math.Abs(zoom - 1) < 0.001 ? TextFormattingMode.Display : TextFormattingMode.Ideal);
         }
 
+        /// <summary>Taille du dock pour qu'il tienne en entier dans l'écran (largeurs en points).</summary>
+        internal static double Fitting(double wanted, double panel, double screen)
+        {
+            if (panel <= 0 || screen <= 0) return wanted;
+            return Math.Min(wanted, Math.Max(0.25, (screen - 24) / panel));
+        }
+
         void Reposition()
         {
             if (dockBottomPx == 0 || panelW <= 0 || backHwnd == IntPtr.Zero) return;
+            double fit = Fitting(WantedZoom, panelW, (monitorPx.right - monitorPx.left) / Monitors.Scale(targetMonitor));
+            if (Math.Abs(fit - zoom) > 0.001) { ApplyZoom(); glassKey = null; }
             var sc = Scale();
             double ow = panelW + SideMargin * 2;
             panelTop = OverlayH - BottomGap - PanelH;
@@ -927,7 +938,7 @@ namespace Galet
             {
                 it.BadgeText.Text = info.Count > 99 ? "99+" : info.Count.ToString();
                 it.BadgeText.Visibility = Visibility.Visible;
-                it.Badge.MinWidth = 20; it.Badge.Height = 20;
+                it.Badge.Width = double.NaN; it.Badge.MinWidth = 20; it.Badge.Height = 20; // après un simple point, la largeur était restée bloquée
             }
             else
             {
@@ -1428,7 +1439,7 @@ namespace Galet
 
             var target = mergeTarget;
             mergeTarget = null;
-            var dropped = it.Pinned ?? (string.IsNullOrEmpty(it.ExePath) ? null : new PinnedApp { Name = it.Name, Path = it.ExePath });
+            var dropped = it.Pinned ?? (string.IsNullOrEmpty(it.ExePath) ? null : Pin(it));
             if (target != null && dropped != null && target.Pinned != null)
             {
                 MergeInto(dropped, target.Pinned); // déposée sur une autre appli : dossier
@@ -1453,7 +1464,7 @@ namespace Galet
                 {
                     double slot0 = n > 0 ? items[f].BaseCenter : x;
                     int at = n == 0 ? 0 : Math.Max(0, Math.Min(n, (int)Math.Round((x - slot0) / (Slot + Gap))));
-                    cfg.Pinned.Insert(at, new PinnedApp { Name = it.Name, Path = it.ExePath });
+                    cfg.Pinned.Insert(at, dropped);
                     cfg.Save();
                     Shell.ConfigChanged();
                 }
@@ -1577,6 +1588,8 @@ namespace Galet
         {
             if (it.Pinned != null && it.Pinned.IsFolder()) { ToggleFolder(it); return; }
             var wins = it.Windows.Where(w => Native.IsWindow(w.Handle)).ToList();
+            // Une fenêtre de l'Explorateur Windows déjà ouverte ne doit pas prendre la place de celui de Galet.
+            if (IsExplorer(it)) wins = wins.Where(w => w.Ours).ToList();
             if (wins.Count == 0)
             {
                 Launch(it);
@@ -1586,19 +1599,41 @@ namespace Galet
             int idx = wins.FindIndex(w => w.Handle == fg);
             if (idx >= 0)
             {
-                if (wins.Count == 1) Native.ShowWindow(fg, Native.SW_MINIMIZE);
+                if (wins.Count == 1) Native.ShowWindowAsync(fg, Native.SW_MINIMIZE);
                 else WindowTracker.Activate(wins[wins.Count - 1].Handle); // fait défiler les fenêtres de l'appli
             }
             else
             {
                 bool allMin = wins.All(w => Native.IsIconic(w.Handle));
-                if (allMin) foreach (var w in wins.AsEnumerable().Reverse()) Native.ShowWindow(w.Handle, Native.SW_RESTORE);
+                if (allMin) foreach (var w in wins.AsEnumerable().Reverse()) Native.ShowWindowAsync(w.Handle, Native.SW_RESTORE);
                 WindowTracker.Activate(wins[0].Handle);
             }
             SoonRefresh();
         }
 
-        void Launch(DockItem it)
+        /// <summary>L'icône « Explorateur de fichiers » ouvre celui de Galet ; celui de Windows reste dans son menu.</summary>
+        static bool IsExplorer(DockItem it)
+        {
+            string p = it.Pinned != null ? (string.IsNullOrEmpty(it.Pinned.Launch) ? it.Pinned.Path : it.Pinned.Launch) : it.ExePath;
+            return string.Equals(p, WindowTracker.ExplorerPath, StringComparison.OrdinalIgnoreCase) && (it.Pinned == null || string.IsNullOrEmpty(it.Pinned.Arguments));
+        }
+
+        /// <summary>L'appli ouverte, prête à être gardée dans le dock.</summary>
+        static PinnedApp Pin(DockItem it) { return Pin(it.Name, it.ExePath); }
+
+        internal static PinnedApp Pin(string name, string path)
+        {
+            return new PinnedApp { Name = name, Path = path, Launch = StoreId(path) };
+        }
+
+        static string StoreId(string path)
+        {
+            try { return GaletConfig.StoreLaunch(path, () => StartApps.All().Select(a => a.Id).ToList()); }
+            catch (Exception ex) { Log.Write("Appli du Store : " + ex.Message); return null; }
+        }
+
+        void Launch(DockItem it) { Launch(it, false); }
+        void Launch(DockItem it, bool windows)
         {
             if (it.Pinned != null && (it.Pinned.Path ?? "").IndexOf(":\\", StringComparison.Ordinal) == 1 && !System.IO.File.Exists(it.Pinned.Path) && !System.IO.Directory.Exists(it.Pinned.Path))
             {
@@ -1612,19 +1647,42 @@ namespace Galet
                     app.Dispatcher.BeginInvoke(new Action(Invalidate), DispatcherPriority.Background); // son icône revient aussi
                 }
             }
+            // Appli du Store gardée dans le dock par une ancienne version : on retrouve son identifiant, une fois pour toutes.
+            if (it.Pinned != null && string.IsNullOrEmpty(it.Pinned.Launch) && string.IsNullOrEmpty(it.Pinned.Arguments))
+            {
+                string id = StoreId(it.Pinned.Path);
+                if (id != null) { it.Pinned.Launch = id; cfg.Save(); }
+            }
             string target = it.Pinned != null ? (string.IsNullOrEmpty(it.Pinned.Launch) ? it.Pinned.Path : it.Pinned.Launch) : it.ExePath;
             if (string.IsNullOrEmpty(target)) return;
+            bool files = !windows && IsExplorer(it);
             try
             {
-                var psi = new ProcessStartInfo(target) { UseShellExecute = true };
+                var psi = files ? new ProcessStartInfo(WindowTracker.SelfPath, "--fichiers") { UseShellExecute = false } : new ProcessStartInfo(target) { UseShellExecute = true };
                 if (it.Pinned != null && !string.IsNullOrEmpty(it.Pinned.Arguments)) psi.Arguments = it.Pinned.Arguments;
                 Process.Start(psi);
                 UiSound.Play("launch");
                 it.BounceT = 0;
                 StartAnimating();
             }
-            catch (Exception ex) { Log.Write("Lancement " + target + " : " + ex.Message); }
+            catch (Exception ex)
+            {
+                Log.Write("Lancement " + target + " : " + ex.Message);
+                var win = ex as System.ComponentModel.Win32Exception;
+                if (win == null || win.NativeErrorCode != 1223 /*la personne a dit non à Windows*/)
+                    app.Dispatcher.BeginInvoke(new Action(delegate { LaunchFailed(it); }), DispatcherPriority.Background);
+            }
             SoonRefresh();
+        }
+
+        /// <summary>Plutôt que rien du tout : on dit que l'appli ne s'ouvre pas, et on propose de l'enlever si elle n'existe plus.</summary>
+        void LaunchFailed(DockItem it)
+        {
+            var pin = it.Pinned;
+            bool gone = pin != null && (pin.Path ?? "").IndexOf(":\\", StringComparison.Ordinal) == 1 && !System.IO.File.Exists(pin.Path) && !System.IO.Directory.Exists(pin.Path);
+            if (!gone) { MessageBox.Show("Windows n'arrive pas à ouvrir « " + it.Name + " ».", "Galet", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            if (MessageBox.Show("« " + it.Name + " » n'est plus sur ce PC.\n\nL'enlever du dock ?", "Galet", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            cfg.Pinned.Remove(pin); cfg.Save(); Shell.ConfigChanged();
         }
 
         void SoonRefresh()
@@ -1671,6 +1729,17 @@ namespace Galet
             }
 
             menu.Items.Add(Item(it.Windows.Count > 0 ? "Nouvelle fenêtre" : "Ouvrir", delegate { Launch(it); }));
+            if (IsExplorer(it))
+            {
+                menu.Items.Add(Item("Ouvrir celui de Windows", delegate { Launch(it, true); }));
+                var link = Item("Ouvrir tous les dossiers avec Galet", delegate
+                {
+                    cfg.FoldersInWindows = !cfg.FoldersInWindows; cfg.Save();
+                    try { FolderLink.Apply(!cfg.FoldersInWindows); } catch (Exception ex) { Log.Write("Dossiers de Windows : " + ex.Message); }
+                });
+                link.IsChecked = !cfg.FoldersInWindows;
+                menu.Items.Add(link);
+            }
 
             if (it.Pinned != null)
             {
@@ -1679,7 +1748,7 @@ namespace Galet
             else if (!string.IsNullOrEmpty(it.ExePath))
                 menu.Items.Add(Item("Garder dans le dock", delegate
                 {
-                    cfg.Pinned.Add(new PinnedApp { Name = it.Name, Path = it.ExePath });
+                    cfg.Pinned.Add(Pin(it));
                     cfg.Save(); Shell.ConfigChanged();
                 }));
             AddFolderChoices(menu, it);
